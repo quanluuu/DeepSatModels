@@ -1,0 +1,57 @@
+"""Self-check for docs/report/urd/check.py: the rules from SPEC-urd-report.md must catch each defect."""
+import importlib.util
+from pathlib import Path
+
+from pypdf import PdfWriter
+
+spec = importlib.util.spec_from_file_location('urd_check', Path(__file__).parents[1] / 'docs/report/urd/check.py')
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+
+GOOD = '''<section class="chapter"><h1 id="c1">Chương 1</h1>
+<figure><img src="a.png" style="width:80%"><figcaption>Hình 1.1: Ảnh</figcaption></figure>
+<table><caption>Bảng 1.1: Bảng</caption><tr><td>1</td></tr></table>
+<pre class="code">x = 1</pre></section>'''
+
+
+def test_clean_html_passes():
+    assert check.html_problems(GOOD) == []
+
+
+def test_img_without_caption():
+    assert any('caption' in p for p in check.html_problems('<p><img src="a.png"></p>'))
+
+
+def test_figure_with_unnumbered_caption():
+    assert check.html_problems('<figure><svg></svg><figcaption>Ảnh</figcaption></figure>')
+
+
+def test_table_without_caption():
+    assert check.html_problems('<table><tr><td>1</td></tr></table>')
+
+
+def test_stretched_img():
+    html = '<figure><img src="a.png" width="10" height="20"><figcaption>Hình 1.1: A</figcaption></figure>'
+    assert any('stretch' in p for p in check.html_problems(html))
+
+
+def test_long_code_line():
+    assert any('code line' in p for p in check.html_problems('<pre class="code">' + 'x' * 96 + '</pre>'))
+
+
+def test_private_text():
+    assert check.html_problems('<p>C:\\Users\\Admin</p>')
+
+
+def test_unfilled_placeholder():
+    assert any('placeholder' in p for p in check.html_problems('<p class="org">[Tên trường]</p>'))
+
+
+def test_blank_page_and_min_pages(tmp_path):
+    w = PdfWriter()
+    w.add_blank_page(595, 842)
+    pdf = tmp_path / 'a.pdf'
+    w.write(pdf)
+    problems = check.pdf_problems(pdf, min_pages=2)
+    assert any('blank' in p for p in problems)
+    assert any('pages' in p for p in problems)

@@ -1,0 +1,126 @@
+"""Assemble chapters/*.html into urd.html (numbered captions, TOC, lists, highlighted code); --pdf exports via Chrome.
+
+Chapters are <section class="chapter" data-num="1|2|..|A|B">. Captions are written without a number;
+the build prefixes "Hình c.n: " / "Bảng c.n: ". Code goes in <pre class="code" data-lang="python">.
+"""
+import argparse
+import html
+import re
+import subprocess
+from pathlib import Path
+
+from pygments import highlight
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_by_name
+
+HERE = Path(__file__).parent
+OUT = HERE / 'urd.html'
+PDF = HERE.parent / 'URD_DeepSatModels.pdf'
+CHROME = r'C:\Program Files\Google\Chrome\Application\chrome.exe'
+
+SECTION = re.compile(r'<section class="chapter" data-num="(\w+)">(.*?)</section>', re.S)
+HEAD = re.compile(r'<h([123])>(.*?)</h\1>', re.S)
+CAP = re.compile(r'<(figcaption|caption)>(.*?)</\1>', re.S)
+CODE = re.compile(r'<pre class="code" data-lang="(\w+)">(.*?)</pre>', re.S)
+
+
+def plain(s):
+    return html.unescape(re.sub(r'<[^>]+>', '', s)).strip()
+
+
+def code_block(m):
+    src = html.unescape(m.group(2)).strip('\n')
+    out = highlight(src, get_lexer_by_name(m.group(1)), HtmlFormatter(nowrap=True)).rstrip('\n')
+    lines = ''.join(f'<span class="line">{line}</span>\n' for line in out.split('\n'))
+    return f'<pre class="code">{lines}</pre>'
+
+
+def chapter(num, body, toc, figs, tabs, restart):
+    counters = {'h2': 0, 'h3': 0, 'fig': 0, 'tab': 0}
+    appendix = num.isalpha()
+
+    def head(m):
+        level, text = int(m.group(1)), m.group(2)
+        if level == 1:
+            hid, label = f'c{num}', (f'PHỤ LỤC {num}' if appendix else f'CHƯƠNG {num}')
+            toc.append((1, hid, f'{label}. {plain(text).upper()}'))
+            return f'<h1 id="{hid}"><span class="cn">{label}</span>{text.upper()}</h1>'
+        if level == 2:
+            counters['h2'] += 1
+            counters['h3'] = 0
+            n = f'{num}.{counters["h2"]}'
+        else:
+            counters['h3'] += 1
+            n = f'{num}.{counters["h2"]}.{counters["h3"]}'
+        hid = 'h' + n.replace('.', '-')
+        toc.append((level, hid, f'{n}. {plain(text)}'))
+        return f'<h{level} id="{hid}">{n}. {text}</h{level}>'
+
+    def cap(m):
+        tag, text = m.groups()
+        key, word, lst = ('fig', 'Hình', figs) if tag == 'figcaption' else ('tab', 'Bảng', tabs)
+        counters[key] += 1
+        cid = f'{key}{num}-{counters[key]}'
+        label = f'{word} {num}.{counters[key]}'
+        lst.append((cid, f'{label}: {plain(text)}'))
+        return f'<{tag} id="{cid}">{label}: {text}</{tag}>'
+
+    body = HEAD.sub(head, body)
+    body = CAP.sub(cap, body)
+    body = CODE.sub(code_block, body)
+    return f'<section class="chapter{" appendix" if appendix else ""}{" restart" if restart else ""}">{body}</section>'
+
+
+def toc_list(title, items, cls, restart=False):
+    rows = ''.join(f'<li class="{cls}{lvl}"><a href="#{hid}">{html.escape(t)}</a></li>'
+                   for lvl, hid, t in items)
+    return f'<section class="front{" restart" if restart else ""}"><h2 class="fh">{title}</h2><ul class="toc">{rows}</ul></section>'
+
+
+def build():
+    parts = sorted((HERE / 'chapters').glob('*.html'))
+    cover = (HERE / 'chapters' / '00-cover.html').read_text(encoding='utf-8')
+    front, body, toc, figs, tabs = [], [], [], [], []
+    for p in parts:
+        if p.name == '00-cover.html':
+            continue
+        src = p.read_text(encoding='utf-8')
+        m = SECTION.fullmatch(src.strip())
+        if m:
+            body.append(chapter(m.group(1), m.group(2), toc, figs, tabs, restart=not body))
+        else:  # unnumbered front matter (mở đầu, từ viết tắt) or back matter
+            (front if not body else body).append(CODE.sub(code_block, src))
+    lists = toc_list('MỤC LỤC', toc, 't', restart=True)
+    if figs:
+        lists += toc_list('DANH MỤC HÌNH', [(0, i, t) for i, t in figs], 'f')
+    if tabs:
+        lists += toc_list('DANH MỤC BẢNG', [(0, i, t) for i, t in tabs], 'f')
+    css = (HERE / 'style.css').read_text(encoding='utf-8') + HtmlFormatter(style='friendly').get_style_defs('pre.code')
+    doc = f'''<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Báo cáo tổng kết URD - DeepSatModels</title>
+<style>{css}</style>
+<script src="vendor/paged.polyfill.js"></script>
+</head><body>
+{cover}
+{lists}
+{''.join(front)}
+{''.join(body)}
+</body></html>'''
+    OUT.write_text(doc, encoding='utf-8')
+    print(f'{OUT.name}: {len(toc)} headings, {len(figs)} figures, {len(tabs)} tables')
+
+
+def export_pdf():
+    subprocess.run([CHROME, '--headless', '--disable-gpu', '--no-pdf-header-footer',
+                    '--virtual-time-budget=300000',  # no --run-all-compositor-stages: it prints before Paged.js ends
+                    f'--print-to-pdf={PDF}', OUT.resolve().as_uri()], check=True, timeout=900)
+    print(f'{PDF.name}: written')
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--pdf', action='store_true')
+    a = ap.parse_args()
+    build()
+    if a.pdf:
+        export_pdf()

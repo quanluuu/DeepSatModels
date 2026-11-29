@@ -1,0 +1,132 @@
+<section class="chapter" data-num="C">
+<h1>Bằng chứng và nguồn số liệu</h1>
+<p>Mọi con số trong báo cáo là số đo thật. Phụ lục này cho biết mỗi nhóm số liệu đến từ đâu và tạo lại bằng lệnh nào, để người đọc kiểm lại được. Đường dẫn tính từ thư mục gốc của repository.</p>
+
+<h2>Script tạo số liệu</h2>
+<table>
+<caption data-ref="evscripts">Các script sinh số liệu và hình của báo cáo</caption>
+<tr><th style="width:30%">Script (<code>docs/report/urd/</code>)</th><th style="width:30%">Đầu vào</th><th>Đầu ra, kiểm chứng</th></tr>
+<tr><td><code>pastis_stats.py</code></td><td><code>pastis24.zip</code> (60.825 file)</td><td><code>data/pastis_stats.json</code>: số cửa sổ, phân bố lớp, ngày chụp, thống kê băng; test trong <code>tests/test_pastis_stats.py</code></td></tr>
+<tr><td><code>pastis_extra.py</code></td><td><code>pastis24.zip</code></td><td><code>data/pastis_extra.json</code>: pixel theo fold, lịch chụp theo vùng, no-data, ảnh sáng; test như trên</td></tr>
+<tr><td><code>parse_log.py</code></td><td>Log notebook Kaggle của run T9</td><td><code>data/t9_training.json</code>: loss, 11 lần eval, kết quả test; test trong <code>tests/test_urd_data.py</code></td></tr>
+<tr><td><code>eval_classes.py</code></td><td><code>weights/best.pth</code>, <code>tests/fixtures/eval_windows.npz</code></td><td><code>data/eval300.json</code>: ma trận nhầm lẫn tổng và theo vùng, IoU, confidence và accuracy từng cửa sổ</td></tr>
+<tr><td><code>profile_infer.py</code></td><td><code>weights/best.pth</code>, <code>tests/fixtures/window.npz</code></td><td><code>data/profile.json</code>: thời gian từng tầng trên CPU</td></tr>
+<tr><td><code>deploy_snapshot.py</code></td><td>API công khai của GitHub và Docker Hub</td><td><code>data/deploy.json</code>: 11 lần chạy CI, thời gian job, tag và lượt pull, Release</td></tr>
+<tr><td><code>client_example.py</code></td><td>API đang chạy</td><td>Kết quả gọi API ở [[sec-client]]; test với predictor giả</td></tr>
+<tr><td><code>figures_ch1.py</code>, <code>figures_ch3.py</code>, <code>figures_ch4.py</code></td><td>Các file JSON ở trên, file k6 summary</td><td>Toàn bộ biểu đồ PNG trong <code>img/</code></td></tr>
+<tr><td><code>build.py</code>, <code>check.py</code></td><td><code>chapters/*.html</code></td><td>Báo cáo PDF và các kiểm tra hình thức; test trong <code>tests/test_urd_report.py</code></td></tr>
+</table>
+
+<h2>Nguồn của các số liệu chính</h2>
+<table>
+<caption data-ref="evnumbers">Số liệu chính của báo cáo và file nguồn</caption>
+<tr><th style="width:38%">Số liệu</th><th style="width:22%">Giá trị</th><th>File nguồn</th></tr>
+<tr><td>Số cửa sổ PASTIS24, theo fold</td><td>60.825; 11.850 đến 12.400 mỗi fold</td><td><code>data/pastis_stats.json</code>, <code>data/pastis_extra.json</code></td></tr>
+<tr><td>Số ngày chụp theo vùng</td><td>43, 61, 46, 38</td><td><code>data/pastis_extra.json</code> (<code>tile_dates</code>)</td></tr>
+<tr><td>Tỉ lệ no-data, ảnh sáng</td><td>0,50%; 15,2%</td><td><code>data/pastis_extra.json</code></td></tr>
+<tr><td>Thời gian một bước, bộ nhớ GPU (T8)</td><td>1,330 s; 6,83 GiB</td><td>Chú thích trong <code>configs/PASTIS24/TSViT_DINOv3_fold1.yaml</code></td></tr>
+<tr><td>Đường học, 11 lần eval của T9</td><td>best mIoU eval 54,84%</td><td><code>data/t9_training.json</code></td></tr>
+<tr><td>Kết quả test fold 5</td><td>mIoU 53,93%, OA 79,55%</td><td><code>data/t9_training.json</code> (<code>test</code>), <code>api/MODEL_CARD.md</code></td></tr>
+<tr><td>TC-06, IoU theo lớp và theo vùng</td><td>OA 79,43%, mIoU 51,63%</td><td><code>data/eval300.json</code>, <code>docs/report/qa/junit-ai-after.xml</code></td></tr>
+<tr><td>TC-07, TC-08</td><td>0 pixel khác; 97,93%</td><td><code>docs/report/qa/junit-ai-after.xml</code></td></tr>
+<tr><td>TC-01..05, ATK-03..10 sau sửa</td><td>23 test mock pass; tấn công 17 passed, 2 xfailed</td><td><code>docs/report/qa/junit-mock.xml</code>, <code>junit-attack-after.xml</code></td></tr>
+<tr><td>Tấn công trước khi sửa</td><td>5 passed, 12 failed</td><td><code>docs/report/qa/junit-attack-before.xml</code>, <code>atk-real-before.txt</code></td></tr>
+<tr><td>TC-09 trên CI</td><td>7/7 PASS, confidence 0,9245</td><td><code>docs/report/qa/tc09-ci-smoke.png</code></td></tr>
+<tr><td>k6 bốn lần đo</td><td>p95 10,07 → 3,84 s</td><td><code>docs/report/k6-summary-run1.json</code>, <code>k6-summary.json</code>, <code>qa/k6-summary.json</code>, <code>qa/k6-summary-after.json</code></td></tr>
+<tr><td>Thời gian suy luận theo tầng</td><td>DINOv3 90,2%</td><td><code>data/profile.json</code></td></tr>
+<tr><td>CI, Docker Hub, Release</td><td>11 lần chạy, 10 xanh; 212 và 177 lượt pull</td><td><code>data/deploy.json</code> (lấy 29/11/2026)</td></tr>
+<tr><td>Checksum weights</td><td><code>eef5b780…bf695</code></td><td><code>weights/SHA256SUMS</code></td></tr>
+</table>
+
+<h2>Lệnh tạo lại</h2>
+<p>Các lệnh sau chạy từ thư mục gốc repository với môi trường ảo đã cài <code>requirements-dev.txt</code>. Hai lệnh cần mô hình đòi hỏi <code>weights/</code> (Phụ lục A) và fixture đánh giá.</p>
+<pre class="code" data-lang="bash">python docs/report/urd/pastis_stats.py pastis24.zip \
+    docs/report/urd/data/pastis_stats.json
+python docs/report/urd/pastis_extra.py pastis24.zip \
+    docs/report/urd/data/pastis_extra.json
+python -I scripts/make_fixture.py --zip pastis24.zip --eval 300 \
+    --out tests/fixtures/eval_windows.npz
+python docs/report/urd/eval_classes.py docs/report/urd/data/eval300.json
+python docs/report/urd/profile_infer.py docs/report/urd/data/profile.json
+python docs/report/urd/deploy_snapshot.py docs/report/urd/data/deploy.json
+python docs/report/urd/figures_ch1.py pastis24.zip
+python docs/report/urd/figures_ch3.py
+python docs/report/urd/figures_ch4.py
+pytest -q tests/test_urd_report.py tests/test_urd_data.py \
+    tests/test_pastis_stats.py
+python docs/report/urd/build.py --pdf
+python docs/report/urd/check.py --min-pages 200
+</pre>
+
+<h2>Lịch sử commit</h2>
+<p>[[evcommits]] liệt kê mọi commit của dự án từ commit đầu tiên của <code>TSViT_DINOv3</code> đến lúc viết phụ lục này, theo thứ tự thời gian. Commit trước 18/10/2026 thuộc kho mã gốc và không được liệt kê.</p>
+<table class="small">
+<caption data-ref="evcommits">Các commit của dự án (ngày theo giờ Việt Nam)</caption>
+<tr><th style="width:6%">#</th><th style="width:12%">Commit</th><th style="width:9%">Ngày</th><th>Nội dung</th></tr>
+<tr><td>1</td><td><code>2ac7dd5</code></td><td>18/10</td><td>feat: TSViT with a frozen DINOv3 ViT-S/16 per-frame RGB encoder</td></tr>
+<tr><td>2</td><td><code>5cc0daf</code></td><td>19/10</td><td>feat(app): numpy core for the crop recognition demo</td></tr>
+<tr><td>3</td><td><code>33ae6e2</code></td><td>19/10</td><td>feat(app): precompute demo predictions on PASTIS24 test patches</td></tr>
+<tr><td>4</td><td><code>17ecffd</code></td><td>19/10</td><td>feat(app): Streamlit crop recognition demo</td></tr>
+<tr><td>5</td><td><code>a75ee4d</code></td><td>19/10</td><td>docs(kaggle): use the trained checkpoint for demo precompute</td></tr>
+<tr><td>6</td><td><code>a751bd3</code></td><td>19/10</td><td>docs(kaggle): rebuild a checkpoint that Kaggle extracted on upload</td></tr>
+<tr><td>7</td><td><code>c268512</code></td><td>19/10</td><td>feat(app): demo data for 25 PASTIS test patches</td></tr>
+<tr><td>8</td><td><code>e061e91</code></td><td>19/10</td><td>feat(app): fit the whole analysis on one screen</td></tr>
+<tr><td>9</td><td><code>66a2b91</code></td><td>19/10</td><td>feat(app): select the analysis area on a map, like crop.loanhviet.dev</td></tr>
+<tr><td>10</td><td><code>c6d7343</code></td><td>19/10</td><td>fix(app): move demo requirements to repo root so Streamlit Cloud installs folium</td></tr>
+<tr><td>11</td><td><code>1be76f5</code></td><td>19/10</td><td>docs: demo app requirements now at repo root</td></tr>
+<tr><td>12</td><td><code>4ca08a7</code></td><td>31/10</td><td>feat(app): show RGB, prediction and ground truth side by side after analysis</td></tr>
+<tr><td>13</td><td><code>11e5681</code></td><td>31/10</td><td>feat(app): drop the legend under the result images</td></tr>
+<tr><td>14</td><td><code>d76ff9d</code></td><td>31/10</td><td>updated readme</td></tr>
+<tr><td>15</td><td><code>2d04915</code></td><td>31/10</td><td>update README</td></tr>
+<tr><td>16</td><td><code>9e25cdd</code></td><td>03/11</td><td>feat(app): show the patches on a real satellite map</td></tr>
+<tr><td>17</td><td><code>5ca3316</code></td><td>03/11</td><td>docs: spec for CI/CD and Docker Hub delivery</td></tr>
+<tr><td>18</td><td><code>a7c7a56</code></td><td>03/11</td><td>test: pytest + ruff setup and unit tests for demo_core</td></tr>
+<tr><td>19</td><td><code>0ebf92c</code></td><td>03/11</td><td>test: AppTest system tests for the Streamlit demo</td></tr>
+<tr><td>20</td><td><code>ad3ae71</code></td><td>03/11</td><td>test: PASTIS test-window fixture for the inference API</td></tr>
+<tr><td>21</td><td><code>cf55bbb</code></td><td>03/11</td><td>feat(api): inference API contract with validation, threshold and fallback</td></tr>
+<tr><td>22</td><td><code>2856a24</code></td><td>03/11</td><td>feat(api): real TSViT_DINOv3 predictor loaded from the environment</td></tr>
+<tr><td>23</td><td><code>fb9d816</code></td><td>03/11</td><td>docs(api): model card and .env.example for the inference API</td></tr>
+<tr><td>24</td><td><code>e45bb3f</code></td><td>03/11</td><td>refactor(api): build the DINOv3 backbone without its weights file</td></tr>
+<tr><td>25</td><td><code>9c78ee3</code></td><td>03/11</td><td>build: Docker image for the Streamlit demo</td></tr>
+<tr><td>26</td><td><code>e2ab20d</code></td><td>03/11</td><td>build: Docker image for the inference API and a smoke test</td></tr>
+<tr><td>27</td><td><code>ae2caed</code></td><td>03/11</td><td>ci: lint and test workflow for PRs and pushes to main</td></tr>
+<tr><td>28</td><td><code>d918b14</code></td><td>03/11</td><td>Merge pull request #1 from quanluuu/ci-cd</td></tr>
+<tr><td>29</td><td><code>08bb277</code></td><td>03/11</td><td>ci: docker job that builds, smoke-tests and pushes both images</td></tr>
+<tr><td>30</td><td><code>88d3a2d</code></td><td>03/11</td><td>ci: retry every curl error in the demo smoke test</td></tr>
+<tr><td>31</td><td><code>c3467e8</code></td><td>03/11</td><td>Merge pull request #2 from quanluuu/ci-cd</td></tr>
+<tr><td>32</td><td><code>efe6f2f</code></td><td>04/11</td><td>test(load): k6 load test for POST /predict and the first run</td></tr>
+<tr><td>33</td><td><code>764baf8</code></td><td>04/11</td><td>fix(api): drop queued inference whose request already timed out</td></tr>
+<tr><td>34</td><td><code>cf76a6a</code></td><td>04/11</td><td>docs(report): sections 1-8 of the CI/CD step-by-step report</td></tr>
+<tr><td>35</td><td><code>6dbc095</code></td><td>04/11</td><td>docs(report): student name, ID and class on the cover</td></tr>
+<tr><td>36</td><td><code>796d406</code></td><td>04/11</td><td>docs(report): sections 9-13, README checklist and the exported PDF</td></tr>
+<tr><td>37</td><td><code>45a744e</code></td><td>14/11</td><td>docs(spec): AI QA capability map and ai-test-suite spec</td></tr>
+<tr><td>38</td><td><code>c4de7bc</code></td><td>14/11</td><td>test(fixture): make_fixture --eval cuts labelled fold 5 windows for TC-06..08</td></tr>
+<tr><td>39</td><td><code>bfbb0a6</code></td><td>14/11</td><td>fix(api): accept PASTIS windows with more than 60 dates</td></tr>
+<tr><td>40</td><td><code>9f01626</code></td><td>14/11</td><td>test(ai): TC-06..08 real-model accuracy, determinism and noise tests</td></tr>
+<tr><td>41</td><td><code>dbcc68a</code></td><td>14/11</td><td>test(api): tag mock tests with TC-01..05 and keep their JUnit result</td></tr>
+<tr><td>42</td><td><code>00352e5</code></td><td>14/11</td><td>test(load): TC-10 k6 run against the real model on local uvicorn</td></tr>
+<tr><td>43</td><td><code>ef73283</code></td><td>14/11</td><td>test(system): TC-09 evidence, container smoke test passed on CI</td></tr>
+<tr><td>44</td><td><code>b598fad</code></td><td>14/11</td><td>docs(spec): ai-attack-suite spec, ATK-01..10 with input rules measured on 300 PASTIS windows</td></tr>
+<tr><td>45</td><td><code>aeea711</code></td><td>14/11</td><td>test(attack): ATK-03..10 against the API, before any fix</td></tr>
+<tr><td>46</td><td><code>460ec58</code></td><td>14/11</td><td>test(attack): ATK-01..02 FGSM and PGD on the real model, xfail as known vulnerability</td></tr>
+<tr><td>47</td><td><code>abf5cc5</code></td><td>14/11</td><td>fix(api): reject decompression bombs, NaN/Inf, out-of-range reflectance and reordered doy</td></tr>
+<tr><td>48</td><td><code>02f061a</code></td><td>14/11</td><td>fix(api): 413 for oversized bodies and 503 when five inferences are pending</td></tr>
+<tr><td>49</td><td><code>c03ba8c</code></td><td>14/11</td><td>ci: run the API attack tests; after-fix evidence for ATK-01..10 and TC-06..10</td></tr>
+<tr><td>50</td><td><code>f8cda24</code></td><td>15/11</td><td>docs(spec): qa-report-pdf</td></tr>
+<tr><td>51</td><td><code>cf6cceb</code></td><td>15/11</td><td>docs(qa-report): HTML skeleton, sections 1-3 (system, environment, strategy)</td></tr>
+<tr><td>52</td><td><code>9ebe341</code></td><td>15/11</td><td>docs(qa-report): section 4, TC-01..10 summary and details</td></tr>
+<tr><td>53</td><td><code>e723a11</code></td><td>15/11</td><td>docs(qa-report): section 5, ATK-01..10 before and after, CI evidence</td></tr>
+<tr><td>54</td><td><code>83e8a0f</code></td><td>15/11</td><td>docs(qa-report): sections 6-8 (regression, remaining risks, conclusion) and appendices</td></tr>
+<tr><td>55</td><td><code>b832356</code></td><td>15/11</td><td>docs(qa-report): exported Testing_Attack_DeepSatModels.pdf</td></tr>
+<tr><td>56</td><td><code>7d2b7c1</code></td><td>29/11</td><td>docs(urd-report): spec, build pipeline (Paged.js, Chrome), checker with tests, cover</td></tr>
+<tr><td>57</td><td><code>bda197d</code></td><td>29/11</td><td>docs(urd-report): Mở đầu, viết tắt, Chương 1 Phân tích with PASTIS24 statistics</td></tr>
+<tr><td>58</td><td><code>c9cbbfe</code></td><td>29/11</td><td>docs(urd-report): Chương 2 Thiết kế, Figma design file, cover filled</td></tr>
+<tr><td>59</td><td><code>4734a08</code></td><td>29/11</td><td>docs(urd-report): Chương 3 Xây dựng with T9 curves and per-class evaluation</td></tr>
+<tr><td>60</td><td><code>5e28e19</code></td><td>29/11</td><td>docs(urd-report): Chương 4 Triển khai from the live CI and Docker Hub state</td></tr>
+<tr><td>61</td><td><code>25f0506</code></td><td>29/11</td><td>docs(urd-report): named cross-references for figures, tables and sections</td></tr>
+<tr><td>62</td><td><code>51148b4</code></td><td>29/11</td><td>docs(urd-report): deepen Chương 1 Phân tích to 35 pages</td></tr>
+<tr><td>63</td><td><code>a1c90a2</code></td><td>30/11</td><td>docs(urd-report): deepen Chương 2 Thiết kế to 35 pages</td></tr>
+<tr><td>64</td><td><code>74398c6</code></td><td>30/11</td><td>docs(urd-report): deepen Chương 3 and 4 with measured results</td></tr>
+<tr><td>65</td><td><code>0c33390</code></td><td>30/11</td><td>docs(urd-report): Chương 3 georeferencing and demo patch choice; chapter summaries</td></tr>
+</table>
+</section>

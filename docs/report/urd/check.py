@@ -84,6 +84,21 @@ def html_problems(html):
     return s.problems
 
 
+REQUIRED_LINKS = {   # SPEC: Phụ lục links to GitHub, the product, the design and the data
+    'GitHub': 'https://github.com/quanluuu/DeepSatModels',
+    'product': 'https://hub.docker.com/r/quanluuu/',
+    'design': 'https://www.figma.com/design/',
+    'data': 'https://zenodo.org/records/5012942',
+}
+
+
+def link_problems(html_text):
+    """required links that no appendix section carries"""
+    appendix = ''.join(re.findall(r'<section class="chapter appendix">.*?</section>', html_text, re.S))
+    return [f'appendix has no {kind} link ({url})' for kind, url in REQUIRED_LINKS.items()
+            if f'href="{url}' not in appendix]
+
+
 def page_opening(text):
     """'CHƯƠNG n' or 'KẾT LUẬN' when the page opens one; pypdf may put the page number first"""
     m = re.match(r'\s*(?:[\divxlc]+\s*\n)?\s*(CHƯƠNG \d|KẾT LUẬN)\b', text)
@@ -130,7 +145,8 @@ def main():
     ap.add_argument('--min-pages', type=int, default=0)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')   # Windows console defaults to cp1252
-    problems = html_problems(Path(a.html).read_text(encoding='utf-8'))
+    doc = Path(a.html).read_text(encoding='utf-8')
+    problems = html_problems(doc) + link_problems(doc)
     if Path(a.pdf).exists():
         problems += pdf_problems(a.pdf, a.min_pages)
     print('\n'.join(problems) or 'OK')

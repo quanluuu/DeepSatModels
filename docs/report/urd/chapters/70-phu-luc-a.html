@@ -1,0 +1,50 @@
+<section class="chapter" data-num="A">
+<h1>Liên kết</h1>
+<p>Phụ lục này tập hợp mọi đường dẫn công khai của dự án: mã nguồn, sản phẩm, bản thiết kế và dữ liệu. Các đường dẫn trong bản PDF bấm được. Số liệu đi kèm (số lượt pull, ngày tạo) lấy ngày 29/11/2026 từ <code>data/deploy.json</code>.</p>
+
+<h2>Mã nguồn</h2>
+<table>
+<caption data-ref="linkcode">Liên kết mã nguồn và CI/CD</caption>
+<tr><th style="width:26%">Nội dung</th><th>Đường dẫn</th></tr>
+<tr><td>Repository GitHub</td><td><a href="https://github.com/quanluuu/DeepSatModels">https://github.com/quanluuu/DeepSatModels</a></td></tr>
+<tr><td>Các lần chạy workflow <code>ci.yml</code></td><td><a href="https://github.com/quanluuu/DeepSatModels/actions/workflows/ci.yml">https://github.com/quanluuu/DeepSatModels/actions/workflows/ci.yml</a></td></tr>
+<tr><td>Release weights <code>weights-v1</code> (<code>best.pth</code>, 93.309.571 byte)</td><td><a href="https://github.com/quanluuu/DeepSatModels/releases/tag/weights-v1">https://github.com/quanluuu/DeepSatModels/releases/tag/weights-v1</a></td></tr>
+<tr><td>Kho mã gốc của TSViT</td><td><a href="https://github.com/michaeltrs/DeepSatModels">https://github.com/michaeltrs/DeepSatModels</a></td></tr>
+<tr><td>Mã DINOv3 (commit <code>6876159</code>)</td><td><a href="https://github.com/facebookresearch/dinov3">https://github.com/facebookresearch/dinov3</a></td></tr>
+</table>
+
+<h2>Sản phẩm</h2>
+<table>
+<caption data-ref="linkproduct">Liên kết sản phẩm trên Docker Hub</caption>
+<tr><th style="width:26%">Image</th><th>Đường dẫn</th><th style="width:22%">Tag, lượt pull</th></tr>
+<tr><td>API suy luận</td><td><a href="https://hub.docker.com/r/quanluuu/deepsat-api">https://hub.docker.com/r/quanluuu/deepsat-api</a></td><td><code>1.0.0</code>, <code>latest</code>; 212 lượt</td></tr>
+<tr><td>App demo</td><td><a href="https://hub.docker.com/r/quanluuu/deepsat-demo">https://hub.docker.com/r/quanluuu/deepsat-demo</a></td><td><code>1.0.0</code>, <code>latest</code>; 177 lượt</td></tr>
+</table>
+<p>Chạy sản phẩm không cần đăng nhập Docker Hub:</p>
+<pre class="code" data-lang="bash">docker run -d -p 8000:8000 quanluuu/deepsat-api:1.0.0   # localhost:8000
+docker run -d -p 8501:8501 quanluuu/deepsat-demo:1.0.0  # localhost:8501
+</pre>
+
+<h2>Thiết kế</h2>
+<table>
+<caption data-ref="linkdesign">Liên kết bản thiết kế trên Figma</caption>
+<tr><th style="width:26%">Nội dung</th><th>Đường dẫn</th></tr>
+<tr><td>File thiết kế</td><td><a href="https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i">https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i</a></td></tr>
+<tr><td>Màn hình Ready</td><td><a href="https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=2-15">https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=2-15</a></td></tr>
+<tr><td>Màn hình Analyzed</td><td><a href="https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=2-47">https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=2-47</a></td></tr>
+<tr><td>Bốn sơ đồ kiến trúc</td><td><a href="https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=3-317">https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=3-317</a></td></tr>
+<tr><td>Bảng token màu</td><td><a href="https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=1-32">https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i?node-id=1-32</a></td></tr>
+</table>
+<p>File Figma gồm hai bộ biến (9 màu sản phẩm, 19 màu lớp), bốn component (Button Primary, Button Secondary, Select, Result row), hai màn hình và bốn sơ đồ của Chương 2. Các sơ đồ là chính file SVG trong <code>docs/report/urd/img/</code>.</p>
+
+<h2>Dữ liệu</h2>
+<table>
+<caption data-ref="linkdata">Liên kết dữ liệu</caption>
+<tr><th style="width:26%">Nội dung</th><th>Đường dẫn</th></tr>
+<tr><td>PASTIS (bản gốc, CC BY 4.0)</td><td><a href="https://zenodo.org/records/5012942">https://zenodo.org/records/5012942</a></td></tr>
+<tr><td>PASTIS24 (cửa sổ 24 × 24, do tác giả TSViT chuẩn bị)</td><td><a href="https://drive.google.com/drive/folders/1Lm0repzD_1NVcECsrwF8Q3bP2XEp2a0y">https://drive.google.com/drive/folders/1Lm0repzD_1NVcECsrwF8Q3bP2XEp2a0y</a></td></tr>
+<tr><td>Checkpoint TSViT gốc 5 fold (khởi tạo ấm)</td><td><a href="https://drive.google.com/file/d/1GQSNt4DzXt9tBwANnURYQNsVtQtRLRWW/view?usp=sharing">https://drive.google.com/file/d/1GQSNt4DzXt9tBwANnURYQNsVtQtRLRWW/view</a></td></tr>
+<tr><td>Dữ liệu demo tính sẵn (0,87 MB)</td><td><a href="https://github.com/quanluuu/DeepSatModels/blob/main/app/data/demo_patches.npz">https://github.com/quanluuu/DeepSatModels/blob/main/app/data/demo_patches.npz</a></td></tr>
+<tr><td>Số liệu của báo cáo</td><td><code>docs/report/urd/data/</code> trong repository (xem Phụ lục C)</td></tr>
+</table>
+</section>

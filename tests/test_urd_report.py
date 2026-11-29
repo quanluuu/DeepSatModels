@@ -66,6 +66,18 @@ def test_page_opening_skips_page_number():
     assert check.page_opening('39\n2.1. Nguyên tắc thiết kế') is None
 
 
+def test_required_links_in_appendix():
+    links = ('<section class="chapter appendix"><a href="https://github.com/quanluuu/DeepSatModels">g</a>'
+             '<a href="https://hub.docker.com/r/quanluuu/deepsat-api">p</a>'
+             '<a href="https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i">d</a>'
+             '<a href="https://zenodo.org/records/5012942">z</a></section>')
+    assert check.link_problems(links) == []
+    missing = check.link_problems(links.replace('figma.com', 'example.com'))
+    assert len(missing) == 1 and 'design' in missing[0]
+    # a link only in a chapter does not count: the spec asks for the links in an appendix
+    assert len(check.link_problems(links.replace('chapter appendix', 'chapter'))) == 4
+
+
 bspec = importlib.util.spec_from_file_location('urd_build', Path(__file__).parents[1] / 'docs/report/urd/build.py')
 build = importlib.util.module_from_spec(bspec)
 bspec.loader.exec_module(build)

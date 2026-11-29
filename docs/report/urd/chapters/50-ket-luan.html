@@ -1,0 +1,43 @@
+<section class="chapter" data-num="0">
+<h1>Kết luận và hướng phát triển</h1>
+
+<h2>Kết quả đạt được</h2>
+<p>Đề tài đã đi hết con đường từ một kho mã nghiên cứu đến một sản phẩm chạy được, kiểm thử được và triển khai được. Đối chiếu với năm mục tiêu ở phần Mở đầu:</p>
+<ol>
+<li><b>Mô hình.</b> <code>TSViT_DINOv3</code> thay lớp nhúng patch của TSViT bằng DINOv3 ViT-S/16 đóng băng, với lưới token được căn khớp và chuyển đổi bức xạ rõ ràng. Mô hình được huấn luyện 30 epoch trong 10,1 giờ trên một GPU T4 và đạt mIoU 53,93%, OA 79,55% trên tập test fold 5. Toàn bộ 188 tensor của backbone sau huấn luyện giống hệt weights gốc. Mục tiêu đạt, nhưng chất lượng thấp hơn mức TSViT gốc công bố (mIoU 65,9%), và hai con số chưa được đo trên cùng điều kiện.</li>
+<li><b>API suy luận.</b> FastAPI với hai endpoint, ba trạng thái OK / UNCERTAIN / FALLBACK, phiên bản mô hình trong mọi response, kiểm tra đầu vào rút ra từ dữ liệu thật, hàng đợi có giới hạn và trả 503 sớm. Mục tiêu đạt.</li>
+<li><b>App demo.</b> App Streamlit trên bản đồ vệ tinh thật, chọn vùng bằng công cụ vẽ, hiện bản đồ dự đoán cạnh nhãn thật và bảng diện tích theo ha; giao diện có bản thiết kế Figma dùng chung token màu với mã nguồn. Mục tiêu đạt.</li>
+<li><b>Kiểm thử.</b> Cả 10 test case kiểm thử đều pass. Trong 10 test case tấn công, 6 lỗ hổng thật đã được tìm thấy và sửa, 2 loại đã an toàn từ đầu, và 2 tấn công đối kháng còn là rủi ro được ghi nhận. Mục tiêu đạt, với rủi ro đối kháng được nêu rõ.</li>
+<li><b>CI/CD và phát hành.</b> Workflow bốn job trên GitHub Actions đã chạy 11 lần, 10 lần xanh; lần đỏ duy nhất bị chặn trước khi push. Hai image công khai trên Docker Hub có 212 và 177 lượt pull tại ngày lấy số liệu. Mục tiêu đạt.</li>
+</ol>
+
+<h2>Đóng góp</h2>
+<p>Ngoài sản phẩm, đề tài có ba đóng góp có thể dùng lại:</p>
+<ul>
+<li><b>Một cách ghép bộ mã hóa ảnh có sẵn vào TSViT</b>, với hai chi tiết thường bị bỏ qua: phóng ảnh để lưới token của DINOv3 trùng lưới patch của TSViT, và hoàn nguyên chuẩn hóa của PASTIS trước khi áp chuẩn hóa ImageNet. Self-check của module kiểm cả hai bằng <code>assert</code>.</li>
+<li><b>Các phát hiện về dữ liệu PASTIS24</b> đo trên toàn bộ 60.825 cửa sổ: thứ tự ngày trộn mùa thu 2018 và 2019, mỗi vùng có một lịch chụp riêng với 38 đến 61 ngày, và một vùng có cơ cấu cây khác hẳn làm độ chính xác thấp hơn 10-15 điểm OA.</li>
+<li><b>Một quy trình làm việc có bằng chứng</b>: mỗi phần việc bắt đầu bằng SPEC, mỗi task kết thúc bằng một commit, và mỗi con số trong báo cáo truy được về một file dữ liệu hoặc một script có test (Phụ lục C).</li>
+</ul>
+
+<h2>Hạn chế</h2>
+<ul>
+<li><b>Chất lượng mô hình.</b> DINOv3 chỉ nhìn thấy 3 trong 10 băng phổ và được huấn luyện trước trên ảnh web. Patch 4 × 4 làm biên thửa thô. Mô hình overfit từ khoảng epoch 5 do không có weight decay, dropout hay tăng cường dữ liệu.</li>
+<li><b>Phạm vi đánh giá.</b> Một fold, một mùa vụ, một nước. TSViT gốc chưa được chạy lại trên cùng fold và cùng script (task T7), nên mức chênh 12 điểm mIoU chỉ là tham khảo.</li>
+<li><b>Độ tin cậy của confidence.</b> Confidence là softmax chưa hiệu chỉnh. 18 trong 300 cửa sổ có trạng thái OK mà accuracy dưới 50%, và tấn công PGD hạ accuracy xuống 12,3% trong khi mọi cửa sổ vẫn OK.</li>
+<li><b>Vận hành.</b> API chưa có xác thực, TLS hay rate limit theo client; một tiến trình CPU phục vụ khoảng 1,4 request mỗi giây. Ảnh nền của app có lúc chọn sai ngày (ô 10112).</li>
+</ul>
+
+<h2>Hướng phát triển</h2>
+<p>Các hướng dưới đây được xếp theo thứ tự chi phí tăng dần. Mỗi hướng gắn với một hạn chế đã đo được trong báo cáo:</p>
+<ol>
+<li><b>Dùng lại token của khung đệm.</b> Mọi khung đệm cho cùng token DINOv3; tính một lần sẽ bớt khoảng 350 ms mỗi request với cửa sổ 43 ngày, không đổi kết quả ([[sec-profile]]).</li>
+<li><b>Sửa cách chọn ảnh nền</b> theo tỉ lệ pixel hợp lệ và độ sáng trong khoảng, thay cho trung vị thấp nhất.</li>
+<li><b>Hiệu chỉnh confidence</b> bằng temperature scaling trên tập eval, rồi chọn lại ngưỡng 0,80 theo dữ liệu thay vì theo yêu cầu môn học.</li>
+<li><b>Đặt reverse proxy</b> với TLS, API key, rate limit và giới hạn body, theo mô hình đề xuất ở [[sec-prod]]; ghim action và image nền theo SHA, thêm bước quét lỗ hổng image.</li>
+<li><b>Chạy lại TSViT gốc</b> trên fold 5 bằng cùng script (T7), và huấn luyện <code>TSViT_DINOv3</code> từ khởi tạo ngẫu nhiên (T10) để tách tác dụng của khởi tạo ấm.</li>
+<li><b>Thêm điều chuẩn và tăng cường dữ liệu</b> (weight decay, lật ảnh, bỏ ngẫu nhiên ngày chụp) để giảm overfit, rồi đánh giá đủ 5 fold.</li>
+<li><b>Dùng đủ 10 băng phổ</b>: kết hợp token DINOv3 trên RGB với một nhánh nhúng tuyến tính cho 7 băng còn lại, hoặc thử bộ mã hóa được huấn luyện trước trên ảnh vệ tinh đa phổ.</li>
+<li><b>Huấn luyện đối kháng</b> với PGD để giảm rủi ro ATK-01 và ATK-02.</li>
+</ol>
+<p>Hệ thống hiện tại phù hợp để trình diễn và thử nghiệm trong mạng tin cậy. Với các hướng 1 đến 4, nó có thể phục vụ người dùng thật trên Internet; với các hướng 5 đến 8, chất lượng mô hình có thể tiến gần các mô hình mạnh nhất trên PASTIS.</p>
+</section>

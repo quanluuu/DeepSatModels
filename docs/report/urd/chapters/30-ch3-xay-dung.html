@@ -393,6 +393,26 @@ check(status == 422, 'invalid file rejected with 422 (got %d)' % status)
 </pre>
 <p>Thứ tự hàng trước cột cho độ chênh lệch biên nhỏ hơn thứ tự cột trước hàng, nên được dùng. File kết quả <code>demo_patches.npz</code> nặng 0,87 MB và được commit vào Git; app chỉ cần file này.</p>
 
+<h3 data-ref="sec-geo">Gắn tọa độ cho ô ảnh</h3>
+<p>PASTIS24 không chứa tọa độ; vị trí của mỗi ô nằm trong <code>metadata.geojson</code> của bộ PASTIS đầy đủ, dưới dạng đa giác trong hệ tọa độ phẳng của Pháp (EPSG:2154). <code>app/add_geo.py</code> chạy một lần sau precompute: đổi bốn góc sang kinh vĩ WGS84 bằng <code>pyproj</code>, rồi lưu cho mỗi ô một ma trận affine 2 × 3 vào <code>demo_patches.npz</code>. App vì vậy không cần <code>pyproj</code> hay file metadata khi chạy.</p>
+<pre class="code" data-lang="python">def patch_corners(ring):
+    """top-left, top-right, bottom-left corner of a slightly rotated square
+    ring (N, 2) of x (east), y (north)"""
+    s, d = ring[:, 0] + ring[:, 1], ring[:, 0] - ring[:, 1]
+    return ring[d.argmin()], ring[s.argmax()], ring[s.argmin()]
+
+
+def affine(tl, tr, bl, size=PATCH):
+    """(2, 3) affine [lon, lat] = geo @ [col, row, 1]
+    from the lon/lat of three corners of a size x size patch"""
+    tl, tr, bl = map(np.asarray, (tl, tr, bl))
+    return np.stack([(tr - tl) / size, (bl - tl) / size, tl], 1)
+</pre>
+<p>Đa giác của ô hơi xoay so với hướng bắc khi đổi sang kinh vĩ, nên không thể lấy góc theo min và max của tọa độ. <code>patch_corners</code> dùng tổng và hiệu x ± y: góc trên trái có x − y nhỏ nhất, góc trên phải có x + y lớn nhất, góc dưới trái có x + y nhỏ nhất. Cách này đúng với mọi góc xoay nhỏ hơn 45°. Ba góc đủ để xác định phép affine; ma trận này dùng chung cho vẽ viền ô, lớp phủ dự đoán (<code>warp</code>) và đổi hình vẽ của người dùng về pixel (<code>roi_from_lonlat</code>). Self-check của module kiểm cả hai hàm trên một hình vuông xoay vài độ.</p>
+
+<h3>Chọn ô cho demo</h3>
+<p>Fold 5 có nhiều ô hơn mức cần cho một demo. <code>app/precompute.py</code> chỉ giữ các ô có đủ 25 cửa sổ (để ghép được lưới 5 × 5), lấy 100 ô đầu theo thứ tự mã ô, xếp hạng theo số loại cây khác nền và void trong nhãn ghép, rồi chọn 25 ô đứng đầu. Tiêu chí này có chủ đích thiên về ô đa dạng: người xem demo thấy được nhiều lớp và nhiều kiểu lỗi, nhưng cũng có nghĩa là ô demo khó hơn trung bình. Mức đúng mà người xem cảm nhận khi so dự đoán với nhãn thật trong app vì vậy không phải ước lượng không thiên lệch của chất lượng mô hình; ước lượng đó là OA trên toàn tập test ở [[sec-t9]].</p>
+
 <h3>Lõi demo và giao diện</h3>
 <p><code>app/demo_core.py</code> chỉ dùng numpy, nên test được trên CI mà không cần Streamlit hay bản đồ. Các hàm chính: <code>stitch</code> ghép 25 cửa sổ, <code>clip_roi</code> cắt vùng chọn theo biên ô, <code>area_table</code> đếm pixel theo lớp và đổi sang ha, <code>to_lonlat</code> và <code>roi_from_lonlat</code> đổi giữa pixel và tọa độ bản đồ bằng ma trận affine, <code>warp</code> chiếu bản đồ lớp lên khung bản đồ. Self-check <code>python -m app.demo_core</code> kiểm: cửa sổ j nằm đúng vị trí hàng <code>j // 5</code>, cột <code>j % 5</code>; tổng diện tích các lớp (gồm nền) bằng diện tích vùng chọn; vùng chọn chạm biên không gây lỗi.</p>
 <p>Hàm <code>stitch</code> ghép lưới 5 × 5 cửa sổ chỉ bằng <code>reshape</code> và <code>moveaxis</code>, không có vòng lặp, và nhận được mọi trục phụ ở giữa (ví dụ trục kênh màu):</p>
@@ -622,5 +642,5 @@ future.add_done_callback(release)   # runs on finish, failure or cancel: no leak
 </ul>
 
 <h2>Tiểu kết chương</h2>
-<p>Chương 3 đã hiện thực toàn bộ thiết kế trong 58 commit. Mô hình <code>TSViT_DINOv3</code> được huấn luyện 30 epoch trong 10,1 giờ trên một T4, đạt mIoU 53,93% và OA 79,55% trên tập test, với backbone giữ nguyên tuyệt đối. Log huấn luyện cho thấy overfit từ khoảng epoch 5 và một lỗi lịch học có sẵn làm epoch 1 không học. API, app demo và các script đều có self-check hoặc test. Cả 10 test case kiểm thử đều pass. Trong 10 loại tấn công, 6 lỗ hổng thật đã được sửa, 2 loại đã an toàn từ đầu, và 2 tấn công đối kháng còn là rủi ro. Chương 4 trình bày việc triển khai hệ thống này.</p>
+<p>Chương 3 đã hiện thực toàn bộ thiết kế trong 58 commit. Mô hình <code>TSViT_DINOv3</code> được huấn luyện 30 epoch trong 10,1 giờ trên một T4, đạt mIoU 53,93% và OA 79,55% trên tập test, với backbone giữ nguyên tuyệt đối. Log huấn luyện cho thấy overfit từ khoảng epoch 5 và một lỗi lịch học có sẵn làm epoch 1 không học. Phân tích theo vùng cho thấy độ chính xác phụ thuộc mạnh vào cơ cấu cây trồng: vùng 2, nơi có nhiều nho, lúa mì cứng và rau quả, thấp hơn các vùng khác 10-15 điểm OA. Đo theo tầng cho thấy DINOv3 chiếm 90% thời gian suy luận trên CPU. API, app demo và các script đều có self-check hoặc test. Cả 10 test case kiểm thử đều pass. Trong 10 loại tấn công, 6 lỗ hổng thật đã được sửa, 2 loại đã an toàn từ đầu, và 2 tấn công đối kháng còn là rủi ro. Chương 4 trình bày việc triển khai hệ thống này.</p>
 </section>

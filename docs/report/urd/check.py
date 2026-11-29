@@ -27,7 +27,7 @@ class _Scan(HTMLParser):
             self.fig = {'caption': None}
         elif tag in ('figcaption', 'caption'):
             self.cap = []
-        elif tag == 'table':
+        elif tag == 'table' and 'list' not in (a.get('class') or '').split():   # front-matter lists have a heading
             self.table = {'caption': None}
         elif tag == 'pre' and 'code' in (a.get('class') or '').split():
             self.code = []

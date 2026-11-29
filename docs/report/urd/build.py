@@ -7,6 +7,7 @@ import argparse
 import html
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 from pygments import highlight
@@ -35,12 +36,28 @@ def code_block(m):
     return f'<pre class="code">{lines}</pre>'
 
 
-def chapter(num, body, toc, figs, tabs, restart):
+def slug(text):
+    s = unicodedata.normalize('NFD', plain(text).lower().replace('đ', 'd'))
+    return re.sub(r'[^a-z0-9]+', '-', ''.join(c for c in s if not unicodedata.combining(c))).strip('-')
+
+
+def chapter(num, body, toc, figs, tabs):
+    """num '1'..'4' chapter, 'A'.. appendix, '0' unnumbered section (MỞ ĐẦU, KẾT LUẬN)"""
     counters = {'h2': 0, 'h3': 0, 'fig': 0, 'tab': 0}
     appendix = num.isalpha()
+    m1 = HEAD.search(body)
+    key = slug(m1.group(2)) if m1 else 'x'
 
     def head(m):
         level, text = int(m.group(1)), m.group(2)
+        if num == '0':
+            if level == 1:
+                toc.append((1, f'c-{key}', plain(text).upper()))
+                return f'<h1 id="c-{key}">{text.upper()}</h1>'
+            counters['h2'] += 1
+            hid = f'h-{key}-{counters["h2"]}'
+            toc.append((level, hid, plain(text)))
+            return f'<h{level} id="{hid}">{text}</h{level}>'
         if level == 1:
             hid, label = f'c{num}', (f'PHỤ LỤC {num}' if appendix else f'CHƯƠNG {num}')
             toc.append((1, hid, f'{label}. {plain(text).upper()}'))
@@ -68,13 +85,13 @@ def chapter(num, body, toc, figs, tabs, restart):
     body = HEAD.sub(head, body)
     body = CAP.sub(cap, body)
     body = CODE.sub(code_block, body)
-    return f'<section class="chapter{" appendix" if appendix else ""}{" restart" if restart else ""}">{body}</section>'
+    return f'<section class="chapter{" appendix" if appendix else ""}">{body}</section>'
 
 
-def toc_list(title, items, cls, restart=False):
+def toc_list(title, items, cls):
     rows = ''.join(f'<li class="{cls}{lvl}"><a href="#{hid}">{html.escape(t)}</a></li>'
                    for lvl, hid, t in items)
-    return f'<section class="front{" restart" if restart else ""}"><h2 class="fh">{title}</h2><ul class="toc">{rows}</ul></section>'
+    return f'<section class="front"><h2 class="fh">{title}</h2><ul class="toc">{rows}</ul></section>'
 
 
 def build():
@@ -87,10 +104,10 @@ def build():
         src = p.read_text(encoding='utf-8')
         m = SECTION.fullmatch(src.strip())
         if m:
-            body.append(chapter(m.group(1), m.group(2), toc, figs, tabs, restart=not body))
+            body.append(chapter(m.group(1), m.group(2), toc, figs, tabs))
         else:  # unnumbered front matter (mở đầu, từ viết tắt) or back matter
             (front if not body else body).append(CODE.sub(code_block, src))
-    lists = toc_list('MỤC LỤC', toc, 't', restart=True)
+    lists = toc_list('MỤC LỤC', toc, 't')
     if figs:
         lists += toc_list('DANH MỤC HÌNH', [(0, i, t) for i, t in figs], 'f')
     if tabs:
@@ -99,6 +116,8 @@ def build():
     doc = f'''<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Báo cáo tổng kết URD - DeepSatModels</title>
 <style>{css}</style>
+<script src="pagenum.js"></script>
+<script>window.PagedConfig = {{ after: () => {{ urdPageNumbers(); window.__pagedDone = true; }} }};</script>
 <script src="vendor/paged.polyfill.js"></script>
 </head><body>
 {cover}
@@ -111,9 +130,7 @@ def build():
 
 
 def export_pdf():
-    subprocess.run([CHROME, '--headless', '--disable-gpu', '--no-pdf-header-footer',
-                    '--virtual-time-budget=300000',  # no --run-all-compositor-stages: it prints before Paged.js ends
-                    f'--print-to-pdf={PDF}', OUT.resolve().as_uri()], check=True, timeout=900)
+    subprocess.run(['node', str(HERE / 'print.mjs'), CHROME, OUT.resolve().as_uri(), str(PDF)], check=True, timeout=1200)
     print(f'{PDF.name}: written')
 
 

@@ -55,3 +55,26 @@ def test_blank_page_and_min_pages(tmp_path):
     problems = check.pdf_problems(pdf, min_pages=2)
     assert any('blank' in p for p in problems)
     assert any('pages' in p for p in problems)
+
+
+bspec = importlib.util.spec_from_file_location('urd_build', Path(__file__).parents[1] / 'docs/report/urd/build.py')
+build = importlib.util.module_from_spec(bspec)
+bspec.loader.exec_module(build)
+
+
+def test_numbered_chapter():
+    toc = []
+    out = build.chapter('1', '<h1>Phân tích</h1><h2>Bài toán</h2><figure><figcaption>Ảnh</figcaption></figure>',
+                        toc, [], [])
+    assert 'CHƯƠNG 1' in out and '1.1. Bài toán' in out and 'Hình 1.1: Ảnh' in out
+
+
+def test_unnumbered_section():
+    toc = []
+    out = build.chapter('0', '<h1>Mở đầu</h1><h2>Lý do chọn đề tài</h2>', toc, [], [])
+    assert 'CHƯƠNG' not in out and '>Lý do chọn đề tài<' in out
+    assert toc == [(1, 'c-mo-dau', 'MỞ ĐẦU'), (2, 'h-mo-dau-1', 'Lý do chọn đề tài')]
+
+
+def test_front_matter_list_table_needs_no_caption():
+    assert check.html_problems('<table class="list"><tr><td>API</td></tr></table>') == []

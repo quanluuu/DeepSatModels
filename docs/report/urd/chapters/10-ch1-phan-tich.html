@@ -1,0 +1,406 @@
+<section class="chapter" data-num="1">
+<h1>Phân tích</h1>
+<p>Chương này xác định hệ thống cần làm gì, trước khi bàn đến cách làm. Chương bắt đầu từ bài toán và người dùng. Sau đó chương phân tích dữ liệu PASTIS24 bằng số đo trên toàn bộ 60.825 cửa sổ. Từ đó chương rút ra yêu cầu chức năng, yêu cầu phi chức năng và các ca sử dụng. Mỗi yêu cầu có mã (FR-xx, NFR-xx, UC-xx) để Chương 2-4 tham chiếu.</p>
+
+<h2>Bài toán</h2>
+<h3>Phát biểu bài toán</h3>
+<p>Cho một vùng đất nông nghiệp và chuỗi ảnh Sentinel-2 của vùng đó trong một mùa vụ. Hệ thống phải gán cho mỗi pixel 10 m × 10 m một trong 19 lớp: nền (không phải đất canh tác có nhãn) hoặc một trong 18 loại cây trồng. Đây là bài toán phân đoạn ngữ nghĩa (semantic segmentation) trên dữ liệu không gian - thời gian.</p>
+<table>
+<caption>Đầu vào và đầu ra của bài toán</caption>
+<tr><th style="width:22%">Thành phần</th><th>Mô tả</th></tr>
+<tr><td>Đầu vào</td><td>Tensor <code>T × 10 × 24 × 24</code>: T ngày chụp (1 ≤ T, mô hình dùng tối đa 60), 10 băng phổ Sentinel-2 (B2, B3, B4, B5, B6, B7, B8, B8A, B11, B12), cửa sổ 24 × 24 pixel = 240 m × 240 m. Kèm vector <code>doy</code> độ dài T: ngày trong năm của mỗi ảnh.</td></tr>
+<tr><td>Đầu ra</td><td>Ma trận <code>24 × 24</code> mã lớp 0..18. Kèm độ tin cậy của cả cửa sổ và diện tích (ha) mỗi lớp.</td></tr>
+<tr><td>Đơn vị diện tích</td><td>1 pixel = 100 m² = 0,01 ha. Một cửa sổ = 5,76 ha. Một ô PASTIS ghép từ 25 cửa sổ = 120 × 120 pixel = 144 ha.</td></tr>
+<tr><td>Thước đo</td><td>OA (tỉ lệ pixel đúng) và mIoU (IoU trung bình theo lớp). Nhãn void (19) không được tính.</td></tr>
+</table>
+
+<h3>Vì sao cần chuỗi thời gian</h3>
+<p>Ảnh một ngày chỉ cho biết màu của ruộng tại ngày đó. Vào tháng 5, lúa mì mùa đông và lúa mạch mùa đông đều xanh và rất giống nhau. Điểm khác nằm ở thời điểm: lúa mạch chín và được thu hoạch sớm hơn lúa mì vài tuần. Ngô và hướng dương gieo vào mùa xuân, nên ruộng của chúng trống trong suốt mùa đông. Mô hình cần thấy cả mùa vụ để học được những khác biệt này. Mục 1.4 đo trực tiếp các khác biệt đó bằng chỉ số NDVI trên dữ liệu PASTIS24.</p>
+
+<h3>Thách thức</h3>
+<ul>
+<li><b>Mây và bóng mây.</b> Một phần ảnh trong chuỗi bị mây che. Mô hình phải tự bỏ qua các ngày xấu, vì dữ liệu không có mặt nạ mây.</li>
+<li><b>Số ngày chụp khác nhau.</b> Mỗi ô có số ảnh riêng, phụ thuộc quỹ đạo vệ tinh và vị trí.</li>
+<li><b>Mất cân bằng lớp.</b> Nền và đồng cỏ chiếm phần lớn diện tích; nhiều loại cây chỉ chiếm dưới 1% pixel.</li>
+<li><b>Ranh giới thửa.</b> Thửa ruộng nhỏ và hẹp chỉ rộng vài pixel, nên lỗi ở biên ảnh hưởng mạnh đến IoU.</li>
+<li><b>Tài nguyên.</b> Người dùng mục tiêu không có GPU. Suy luận phải chạy được trên CPU trong thời gian chấp nhận được.</li>
+</ul>
+
+<h2>Hiện trạng và giải pháp liên quan</h2>
+<h3>Các hướng tiếp cận</h3>
+<table>
+<caption>So sánh các hướng tiếp cận lập bản đồ cây trồng</caption>
+<tr><th style="width:24%">Hướng</th><th>Ưu điểm</th><th>Hạn chế</th></tr>
+<tr><td>Khảo sát thực địa, khai báo của nông dân</td><td>Chính xác ở mức thửa</td><td>Tốn công, chậm, không phủ toàn bộ diện tích</td></tr>
+<tr><td>Phân loại theo ảnh đơn (Random Forest, CNN 2D)</td><td>Đơn giản, nhanh</td><td>Không dùng được thông tin mùa vụ, nhầm các loại cây cùng màu</td></tr>
+<tr><td>Mô hình hồi quy (ConvLSTM, ConvGRU, BiConvRNN)</td><td>Học được chuỗi thời gian</td><td>Xử lý tuần tự, chậm khi chuỗi dài</td></tr>
+<tr><td>Tích chập 3D (UNet3D)</td><td>Học đồng thời không gian và thời gian</td><td>Cần chuỗi có độ dài cố định, nhiều tham số</td></tr>
+<tr><td>Attention theo thời gian (U-TAE)</td><td>Chính xác cao trên PASTIS (OA 83,2%, mIoU 63,1%)</td><td>Kiến trúc phức tạp hơn</td></tr>
+<tr><td>Transformer thời gian - không gian (TSViT)</td><td>Chính xác nhất trong các mô hình được so sánh trong kho mã (OA 83,6%, mIoU 65,9%, 1,657 triệu tham số)</td><td>Nhúng patch tuyến tính học từ đầu trên tập dữ liệu nhỏ</td></tr>
+</table>
+<p>Số liệu U-TAE và TSViT ở Bảng 1.2 là số do tác giả TSViT công bố trong <code>README_TSVIT.md</code>, trung bình trên 5 fold. Dự án này không chạy lại các số đó.</p>
+
+<h3>Kho mã DeepSatModels gốc</h3>
+<p>Dự án bắt đầu từ kho mã DeepSatModels của Michail Tarasiou, đi kèm hai bài báo TSViT (CVPR 2023) và CSCL (IEEE TGRS 2022). Kho mã gốc có sẵn các thành phần sau:</p>
+<ul>
+<li>Mô hình: TSViT (<code>models/TSViT</code>), UNet3D, BiConvRNN, ConvLSTM/ConvGRU (<code>models/CropTypeMapping</code>), Local Self-Attention.</li>
+<li>Bộ đọc dữ liệu PASTIS24, MTLCC và France, cùng các phép biến đổi (chuẩn hóa băng, thêm kênh ngày, cắt hoặc đệm chuỗi).</li>
+<li>Vòng lặp huấn luyện <code>train_and_eval/segmentation_training_transf.py</code> và các hàm đo (<code>metrics/</code>).</li>
+</ul>
+<p>Kho mã gốc thiếu những gì một người dùng ngoài nhóm nghiên cứu cần:</p>
+<table>
+<caption>Khoảng trống giữa kho mã nghiên cứu và sản phẩm</caption>
+<tr><th style="width:35%">Thiếu</th><th>Hệ quả</th><th style="width:20%">Yêu cầu tương ứng</th></tr>
+<tr><td>Cờ đánh giá trên tập test</td><td>Script chỉ đánh giá tập eval, không có số test để báo cáo</td><td>FR-03</td></tr>
+<tr><td>Giao diện cho người dùng cuối</td><td>Người không biết Python không xem được kết quả</td><td>FR-11..FR-14</td></tr>
+<tr><td>API suy luận</td><td>Phần mềm khác không gọi được mô hình</td><td>FR-05..FR-10</td></tr>
+<tr><td>Kiểm thử tự động</td><td>Không biết thay đổi nào làm hỏng hệ thống</td><td>FR-16, NFR-11</td></tr>
+<tr><td>Đóng gói, phát hành</td><td>Phải cài môi trường bằng tay, dễ lệch phiên bản</td><td>FR-17, NFR-10</td></tr>
+<tr><td>Kiểm tra an toàn input</td><td>File độc có thể làm sập hoặc chiếm quyền service</td><td>NFR-06</td></tr>
+</table>
+
+<h3>Hướng giải quyết của đề tài</h3>
+<p>Đề tài giữ phần thân của TSViT và thay lớp nhúng patch bằng DINOv3 ViT-S/16 đóng băng. DINOv3 đã học biểu diễn ảnh từ 1,689 tỉ ảnh web (LVD-1689M), nên giả thuyết là nó cho đặc trưng không gian tốt hơn lớp tuyến tính học từ đầu. Chỉ 1,69 triệu trên tổng 23,29 triệu tham số được huấn luyện. Phần mô hình được bọc bởi một API, một app demo, bộ kiểm thử và pipeline CI/CD.</p>
+
+<h2>Người dùng và bên liên quan</h2>
+<table>
+<caption>Nhóm người dùng và nhu cầu</caption>
+<tr><th style="width:22%">Nhóm</th><th>Mục tiêu</th><th>Kỹ năng, tài nguyên</th><th style="width:16%">Kênh sử dụng</th></tr>
+<tr><td>Sinh viên, nhà nghiên cứu nông nghiệp</td><td>Xem bản đồ cây trồng và diện tích từng loại cho một vùng nhỏ</td><td>Không cần biết lập trình; không có GPU</td><td>App demo</td></tr>
+<tr><td>Nhà phát triển tích hợp</td><td>Gọi mô hình từ phần mềm của mình</td><td>Biết HTTP, đọc được JSON; máy chủ CPU</td><td>API, Docker image</td></tr>
+<tr><td>Nhà nghiên cứu học máy</td><td>Huấn luyện lại, so sánh mô hình, tạo dữ liệu demo mới</td><td>Python, PyTorch; GPU hoặc Kaggle T4</td><td>Script, config YAML</td></tr>
+<tr><td>Người vận hành</td><td>Chạy service, theo dõi tình trạng, cập nhật phiên bản</td><td>Docker</td><td><code>/health</code>, Docker Hub</td></tr>
+<tr><td>Giảng viên (bên liên quan)</td><td>Đánh giá quy trình và kết quả</td><td>—</td><td>Báo cáo, GitHub</td></tr>
+</table>
+<p>Nhóm thứ nhất quyết định thiết kế giao diện: mọi thao tác phải làm được bằng chuột, không cần cài đặt. Nhóm thứ hai quyết định hợp đồng API: input là file <code>.npz</code> chuẩn của NumPy, output là JSON có trạng thái rõ ràng để client biết khi nào không nên tin kết quả. Nhóm thứ ba cần mọi tham số nằm trong file YAML và mọi kết quả tái lập được.</p>
+
+<h2>Phân tích dữ liệu PASTIS24</h2>
+<p>Mọi số trong mục này được đo trên toàn bộ file <code>pastis24.zip</code> bằng script <code>docs/report/urd/pastis_stats.py</code>; kết quả lưu ở <code>docs/report/urd/data/pastis_stats.json</code>. Riêng đường NDVI được tính trên 3.042 cửa sổ lấy đều trong bộ dữ liệu, bằng <code>figures_ch1.py</code>.</p>
+
+<h3>Nguồn và cấu trúc</h3>
+<p>PASTIS (Sainte Fare Garnot và Landrieu, 2021) gồm 2.433 ô ảnh 128 × 128 pixel Sentinel-2 ở bốn vùng của Pháp, mỗi ô có chuỗi ảnh của một mùa vụ (tháng 9/2018 đến tháng 11/2019) và nhãn loại cây từ hồ sơ khai báo nông nghiệp. Tác giả TSViT cắt mỗi ô thành 25 cửa sổ 24 × 24 pixel (bỏ 8 pixel cuối mỗi chiều), tạo ra PASTIS24. Mỗi cửa sổ là một file pickle.</p>
+<table>
+<caption>Cấu trúc một file pickle của PASTIS24</caption>
+<tr><th style="width:15%">Khóa</th><th style="width:22%">Shape, kiểu</th><th>Nội dung</th></tr>
+<tr><td><code>img</code></td><td><code>(T, 10, 24, 24)</code> int16</td><td>Reflectance × 10<sup>4</sup> của 10 băng, theo thứ tự B2, B3, B4, B5, B6, B7, B8, B8A, B11, B12. Giá trị -10000 là không có dữ liệu.</td></tr>
+<tr><td><code>labels</code></td><td><code>(3, 24, 24)</code> uint8</td><td>Kênh 0 là nhãn ngữ nghĩa 0..19 (dùng để huấn luyện); hai kênh còn lại là nhãn thửa của bài toán panoptic, không dùng.</td></tr>
+<tr><td><code>doy</code></td><td><code>(T,)</code> int64</td><td>Ngày trong năm của mỗi ảnh, sắp xếp không giảm.</td></tr>
+</table>
+<table>
+<caption>Tổng quan PASTIS24 đo được</caption>
+<tr><th style="width:45%">Đại lượng</th><th>Giá trị</th></tr>
+<tr><td>Số cửa sổ (file pickle)</td><td>60.825 = 2.433 ô × 25</td></tr>
+<tr><td>Số pixel (gồm nhãn void)</td><td>35.040.900 (60.825 × 576)</td></tr>
+<tr><td>Số ngày chụp T mỗi cửa sổ</td><td>38, 43, 46 hoặc 61; trung bình 47,4</td></tr>
+<tr><td>Cửa sổ có T &gt; 60</td><td>15.575 (25,6%)</td></tr>
+<tr><td>Ngày trong năm nhỏ nhất / lớn nhất</td><td>3 / 365</td></tr>
+<tr><td>Kích thước nén</td><td>33,3 GB (60.835 file gồm 10 file CSV chia fold)</td></tr>
+</table>
+
+<h3>Chuỗi ảnh theo thời gian</h3>
+<figure>
+<img src="img/ch1-time-series.png" style="width:100%">
+<figcaption>Một cửa sổ 24 × 24 pixel (ô 10082, cửa sổ 12) qua tám ngày trong chuỗi 43 ảnh, và nhãn thật</figcaption>
+</figure>
+<p>Hình 1.1 cho thấy cùng một cửa sổ thay đổi mạnh theo mùa. Ở ngày 87 cửa sổ bị mây che gần hết. Thửa phía trên (Winter barley, màu cam trong nhãn) xanh đậm vào ngày 152 rồi chuyển màu đất sau thu hoạch. Thửa phía dưới (Beet, màu hồng) xanh muộn hơn, vào cuối mùa. Ảnh RGB được kéo giãn độ sáng riêng từng ngày để dễ nhìn, giống cách app demo hiển thị; dữ liệu đưa vào mô hình không bị kéo giãn.</p>
+
+<h3>Độ dài chuỗi và phân bố theo vùng</h3>
+<p>Số ngày chụp không thay đổi giữa các cửa sổ trong cùng một vùng. Bốn vùng của PASTIS tương ứng chữ số đầu của mã ô.</p>
+<table>
+<caption>Số ô, số cửa sổ và số ngày chụp theo vùng</caption>
+<tr><th>Vùng (chữ số đầu mã ô)</th><th>Số ô</th><th>Số cửa sổ</th><th>T</th><th>Xử lý khi vào mô hình</th></tr>
+<tr><td>1</td><td>531</td><td>13.275</td><td>43</td><td>Đệm thêm 17 ngày rỗng</td></tr>
+<tr><td>2</td><td>623</td><td>15.575</td><td>61</td><td>Cắt bỏ ngày cuối cùng</td></tr>
+<tr><td>3</td><td>723</td><td>18.075</td><td>46</td><td>Đệm thêm 14 ngày rỗng</td></tr>
+<tr><td>4</td><td>556</td><td>13.900</td><td>38</td><td>Đệm thêm 22 ngày rỗng</td></tr>
+</table>
+<p>Mô hình nhận tối đa 60 ngày (<code>max_seq_len: 60</code>). Phép biến đổi <code>CutOrPad</code> đệm chuỗi ngắn bằng 0 và cắt chuỗi dài, giữ 60 ngày đầu. Như vậy 25,6% cửa sổ mất một ảnh cuối mùa. Hệ quả cho API: API phải nhận T &gt; 60 và tự cắt giống lúc huấn luyện. Phiên bản đầu của API từ chối T = 61 và trả 422 với dữ liệu thật của vùng 2; lỗi này được sửa ngày 2026-11-14 (FR-09).</p>
+
+<h3>Phân bố ngày chụp và phát hiện về thứ tự ngày</h3>
+<figure>
+<img src="img/ch1-months.png" style="width:85%">
+<figcaption>Số ảnh trung bình mỗi cửa sổ theo tháng dương lịch, trên 60.825 cửa sổ</figcaption>
+</figure>
+<p>Tháng 9 và tháng 10 có nhiều ảnh nhất (7,0 và 5,5 ảnh mỗi cửa sổ). Lý do là mùa vụ PASTIS kéo dài từ tháng 9/2018 đến tháng 11/2019, nên các tháng 9, 10, 11 xuất hiện hai lần: một lần năm 2018, một lần năm 2019.</p>
+<p>Đọc mã <code>data/PASTIS24/data2windows.py</code> cho thấy điểm quan trọng: script đổi mỗi ngày chụp thành ngày trong năm (<code>tm_yday</code>) rồi sắp xếp ảnh theo giá trị đó (<code>np.argsort(doy)</code>). Năm bị bỏ đi. Vì vậy ảnh tháng 10/2018 và ảnh tháng 10/2019 nằm cạnh nhau trong chuỗi, như thể cùng một năm. Hai ảnh cách nhau đúng một năm có thể trùng ngày trong năm, nên một giá trị <code>doy</code> có thể lặp lại; ví dụ cửa sổ 10082_12 có ngày 267, 282 và 292 mỗi ngày hai lần.</p>
+<p>Phát hiện này có ba hệ quả:</p>
+<ul>
+<li>Mô hình học trên chuỗi đã bị trộn năm. API phải nhận dữ liệu theo đúng quy ước đó, nếu không đầu vào sẽ khác phân phối huấn luyện.</li>
+<li>Luật kiểm tra input của API không được đòi <code>doy</code> tăng ngặt. Luật đúng là: không giảm, và một ngày lặp tối đa hai lần. Luật này được rút ra từ 300 cửa sổ fold 5 (ATK-10).</li>
+<li>Cây vụ đông gieo tháng 10/2018 và đất trống sau thu hoạch tháng 10/2019 xuất hiện ở cùng vị trí trên trục thời gian. Đây là nguồn nhiễu mà mô hình phải tự xử lý.</li>
+</ul>
+
+<h3>Phân bố lớp</h3>
+<figure>
+<img src="img/ch1-class-share.png" style="width:90%">
+<figcaption>Tỉ lệ pixel của 19 lớp trên toàn bộ PASTIS24; màu theo bảng màu của app demo</figcaption>
+</figure>
+<p>Nền chiếm 39,65% số pixel và đồng cỏ (Meadow) 19,02%. Hai lớp này cộng với nhãn void (7,78%) chiếm 66,45%. Mười hai trong mười tám loại cây chiếm dưới 1,7% mỗi loại. Lớp ít nhất là khoai tây (Potatoes) với 0,30% số pixel, ít hơn đồng cỏ 64 lần. Lớp cũng hiếm ở mức cửa sổ: nền có mặt ở 97,8% cửa sổ, nhưng khoai tây chỉ có mặt ở 1.055 cửa sổ (1,7%).</p>
+<table>
+<caption>Số pixel và số cửa sổ chứa từng lớp</caption>
+<tr><th>Mã</th><th>Lớp</th><th>Số pixel</th><th>Tỉ lệ pixel</th><th>Số cửa sổ chứa lớp</th></tr>
+<tr><td>0</td><td>Background</td><td>13.892.081</td><td>39,65%</td><td>59.497</td></tr>
+<tr><td>1</td><td>Meadow</td><td>6.662.066</td><td>19,02%</td><td>33.511</td></tr>
+<tr><td>2</td><td>Soft winter wheat</td><td>2.496.880</td><td>7,13%</td><td>15.175</td></tr>
+<tr><td>3</td><td>Corn</td><td>3.165.877</td><td>9,04%</td><td>17.682</td></tr>
+<tr><td>4</td><td>Winter barley</td><td>744.693</td><td>2,13%</td><td>5.980</td></tr>
+<tr><td>5</td><td>Winter rapeseed</td><td>647.811</td><td>1,85%</td><td>4.354</td></tr>
+<tr><td>6</td><td>Spring barley</td><td>236.787</td><td>0,68%</td><td>1.959</td></tr>
+<tr><td>7</td><td>Sunflower</td><td>365.951</td><td>1,04%</td><td>2.537</td></tr>
+<tr><td>8</td><td>Grapevine</td><td>1.009.410</td><td>2,88%</td><td>6.131</td></tr>
+<tr><td>9</td><td>Beet</td><td>298.547</td><td>0,85%</td><td>2.033</td></tr>
+<tr><td>10</td><td>Winter triticale</td><td>267.702</td><td>0,76%</td><td>2.415</td></tr>
+<tr><td>11</td><td>Winter durum wheat</td><td>391.391</td><td>1,12%</td><td>2.693</td></tr>
+<tr><td>12</td><td>Fruits, vegetables, flowers</td><td>339.408</td><td>0,97%</td><td>3.003</td></tr>
+<tr><td>13</td><td>Potatoes</td><td>103.597</td><td>0,30%</td><td>1.055</td></tr>
+<tr><td>14</td><td>Leguminous fodder</td><td>584.600</td><td>1,67%</td><td>5.430</td></tr>
+<tr><td>15</td><td>Soybeans</td><td>383.422</td><td>1,09%</td><td>2.652</td></tr>
+<tr><td>16</td><td>Orchard</td><td>376.656</td><td>1,08%</td><td>2.920</td></tr>
+<tr><td>17</td><td>Mixed cereal</td><td>189.348</td><td>0,54%</td><td>1.737</td></tr>
+<tr><td>18</td><td>Sorghum</td><td>153.665</td><td>0,44%</td><td>1.315</td></tr>
+<tr><td>19</td><td>Void (bỏ qua)</td><td>2.725.308</td><td>7,78%</td><td>24.430</td></tr>
+</table>
+<p>Hệ quả cho thiết kế: OA bị chi phối bởi nền và đồng cỏ, nên OA cao không có nghĩa là mô hình nhận được cây hiếm. Vì vậy báo cáo dùng cả mIoU, thước đo coi mọi lớp ngang nhau. Hàm loss bỏ qua nhãn void (19) qua mặt nạ <code>UnkMask</code>. Cấu hình huấn luyện không dùng trọng số lớp, để giữ so sánh được với TSViT gốc.</p>
+
+<h3>Đặc trưng phổ theo mùa vụ</h3>
+<figure>
+<img src="img/ch1-ndvi.png" style="width:95%">
+<figcaption>NDVI trung bình theo ngày trong năm của sáu lớp phổ biến, trên 3.042 cửa sổ (trung bình trượt 5 ngày chụp; nét đứt là cây vụ xuân)</figcaption>
+</figure>
+<p>NDVI = (B8 − B4) / (B8 + B4) đo độ xanh của thực vật; pixel không có dữ liệu bị loại. Hình 1.4 cho thấy hai nhóm rõ ràng:</p>
+<ul>
+<li><b>Cây vụ đông</b> (lúa mì, lúa mạch, cải dầu mùa đông) có NDVI tăng từ tháng 3, đạt đỉnh khoảng 0,8 vào tháng 4-5, rồi giảm nhanh từ tháng 6 khi chín và thu hoạch. Cải dầu xanh lại sớm nhất vào tháng 11-12.</li>
+<li><b>Cây vụ xuân</b> (ngô, hướng dương, nét đứt) có NDVI thấp, khoảng 0,2-0,3, đến hết tháng 5, rồi đạt đỉnh vào tháng 7 (hướng dương) và tháng 8-9 (ngô).</li>
+<li><b>Đồng cỏ</b> xanh gần như quanh năm, NDVI phần lớn thời gian trong khoảng 0,45 đến 0,75.</li>
+</ul>
+<p>Như vậy đặc trưng phân biệt các lớp nằm ở <b>thời điểm</b> NDVI tăng và giảm, nhiều hơn là ở màu sắc tại một ngày. Đây là cơ sở để chọn mô hình có bộ mã hóa thời gian (TSViT) thay vì phân loại ảnh đơn. Hình 1.4 cũng chỉ ra hạn chế của <code>TSViT_DINOv3</code>: NDVI cần băng B8 (hồng ngoại gần), nhưng DINOv3 chỉ nhận ba băng RGB. Mô hình không nhận được thông tin hồng ngoại, vì nhánh DINOv3 thay toàn bộ lớp nhúng patch và chỉ đọc ba băng RGB. Rủi ro này được ghi ở mục 1.8.</p>
+
+<h3>Thống kê phổ và chuẩn hóa</h3>
+<table>
+<caption>Trung bình và độ lệch chuẩn từng băng (reflectance × 10<sup>4</sup>) trên toàn bộ dữ liệu so với hằng số chuẩn hóa fold 1</caption>
+<tr><th>Băng</th><th>B2</th><th>B3</th><th>B4</th><th>B5</th><th>B6</th><th>B7</th><th>B8</th><th>B8A</th><th>B11</th><th>B12</th></tr>
+<tr><td>Trung bình, toàn bộ</td><td>1135</td><td>1348</td><td>1403</td><td>1741</td><td>2689</td><td>3026</td><td>3171</td><td>3284</td><td>2407</td><td>1621</td></tr>
+<tr><td>Trung bình, fold 1</td><td>1166</td><td>1376</td><td>1429</td><td>1765</td><td>2719</td><td>3064</td><td>3206</td><td>3319</td><td>2423</td><td>1639</td></tr>
+<tr><td>Độ lệch chuẩn, toàn bộ</td><td>2034</td><td>1975</td><td>2052</td><td>1964</td><td>1873</td><td>1892</td><td>1906</td><td>1894</td><td>1563</td><td>1398</td></tr>
+<tr><td>Độ lệch chuẩn, fold 1</td><td>1943</td><td>1882</td><td>1959</td><td>1867</td><td>1755</td><td>1769</td><td>1785</td><td>1768</td><td>1459</td><td>1299</td></tr>
+</table>
+<p>Hằng số fold 1 lấy từ lớp <code>Normalize</code> trong <code>data/PASTIS24/data_transforms.py</code>. Trung bình toàn bộ dữ liệu lệch dưới 3% so với hằng số fold 1, nên dùng một bộ hằng số cho mọi fold không làm lệch phân phối đáng kể. Độ lệch chuẩn lớn (gần bằng trung bình) do ảnh có mây, rất sáng, và giá trị no-data -10000. Các băng hồng ngoại (B6-B8A) có trung bình cao nhất, đúng với phản xạ mạnh của lá cây ở hồng ngoại gần.</p>
+<p>Các con số này cũng là cơ sở cho luật kiểm tra miền giá trị của API (NFR-06): reflectance hợp lệ nằm trong -5000..25000, cộng với giá trị no-data -10000. Miền này rộng hơn miền đo được trên 300 cửa sổ fold 5 (-3186..19080).</p>
+
+<h3>Chia tập huấn luyện, đánh giá và kiểm thử</h3>
+<table>
+<caption>Chia fold của PASTIS24 (đếm từ file CSV trong fold-paths)</caption>
+<tr><th>Tập</th><th>File danh sách</th><th>Số cửa sổ</th><th>Tỉ lệ</th></tr>
+<tr><td>Huấn luyện</td><td><code>folds_1_123_paths.csv</code> (fold 1, 2, 3)</td><td>36.375</td><td>59,8%</td></tr>
+<tr><td>Đánh giá (eval)</td><td><code>fold_4_paths.csv</code></td><td>12.050</td><td>19,8%</td></tr>
+<tr><td>Kiểm thử (test)</td><td><code>fold_5_paths.csv</code></td><td>12.400</td><td>20,4%</td></tr>
+<tr><td>Tổng</td><td></td><td>60.825</td><td>100%</td></tr>
+</table>
+<p>PASTIS chia fold theo ô ảnh chứ không theo cửa sổ: 25 cửa sổ của cùng một ô luôn nằm trong cùng một fold. Nhờ vậy hai cửa sổ kề nhau không thể rơi vào hai tập khác nhau, tránh rò rỉ thông tin giữa huấn luyện và kiểm thử. Với batch 48, một epoch có 758 bước (36.375 / 48, làm tròn lên vì batch cuối không bị bỏ). Con số này khớp với 2.274 bước khởi động cho 3 epoch trong lịch learning rate.</p>
+
+<h3>Kết luận từ phân tích dữ liệu</h3>
+<table>
+<caption>Phát hiện từ dữ liệu và quyết định thiết kế tương ứng</caption>
+<tr><th style="width:40%">Phát hiện</th><th>Quyết định</th></tr>
+<tr><td>Lớp mất cân bằng mạnh (0,30% đến 39,65%)</td><td>Báo cáo cả mIoU; ngưỡng NFR-01 dùng cả OA và mIoU</td></tr>
+<tr><td>T thuộc {38, 43, 46, 61}; 25,6% cửa sổ vượt 60</td><td>API nhận T đến 366, tự cắt về 60 như lúc huấn luyện</td></tr>
+<tr><td><code>doy</code> bị trộn năm, có ngày lặp</td><td>Luật input: <code>doy</code> không giảm, lặp tối đa 2 lần</td></tr>
+<tr><td>Phân biệt lớp dựa vào thời điểm NDVI tăng, giảm</td><td>Giữ bộ mã hóa thời gian của TSViT</td></tr>
+<tr><td>Giá trị no-data -10000, mây sáng</td><td>Miền hợp lệ -5000..25000 cộng -10000; chặn NaN/Inf</td></tr>
+<tr><td>Chia fold theo ô ảnh</td><td>Chọn ô demo và cửa sổ test chỉ từ fold 5</td></tr>
+</table>
+
+<h2>Yêu cầu chức năng</h2>
+<p>Ba bảng dưới đây liệt kê các yêu cầu chức năng theo ba khối: mô hình, API, app demo và phát hành. Cột "Kiểm chứng" cho biết test hoặc thao tác nào chứng minh yêu cầu được đáp ứng; chi tiết ở Chương 3.</p>
+<table class="req">
+<caption>Yêu cầu chức năng của mô hình và huấn luyện</caption>
+<tr><th style="width:10%">Mã</th><th>Yêu cầu</th><th style="width:28%">Kiểm chứng</th></tr>
+<tr><td>FR-01</td><td>Huấn luyện <code>TSViT_DINOv3</code> từ một file config YAML (<code>configs/PASTIS24/TSViT_DINOv3_fold1.yaml</code>) với <code>--device</code> chọn GPU.</td><td>Run T9 trên Kaggle T4, 30 epoch</td></tr>
+<tr><td>FR-02</td><td>Khởi tạo phần thời gian (temporal) từ checkpoint TSViT gốc qua <code>CHECKPOINT.restore_prefixes</code>; các phần khác khởi tạo ngẫu nhiên.</td><td>Self-check <code>warm-start check passed</code></td></tr>
+<tr><td>FR-03</td><td>Đánh giá một checkpoint trên tập test bằng cờ <code>--test_only</code>, không huấn luyện và không ghi file.</td><td>Dòng kết quả test của run T9</td></tr>
+<tr><td>FR-04</td><td>Đánh giá trên tập eval mỗi 2.000 bước và ghi đè <code>best.pth</code> khi mIoU eval tăng.</td><td>Log TensorBoard</td></tr>
+<tr><td>FR-15</td><td>Tính sẵn dự đoán cho 25 ô test và ghi <code>app/data/demo_patches.npz</code>.</td><td>Lệnh <code>app.precompute</code></td></tr>
+</table>
+<table class="req">
+<caption>Yêu cầu chức năng của API suy luận</caption>
+<tr><th style="width:10%">Mã</th><th>Yêu cầu</th><th style="width:28%">Kiểm chứng</th></tr>
+<tr><td>FR-05</td><td><code>GET /health</code> trả <code>status</code>, <code>model_version</code>, <code>device</code>.</td><td>TC-01</td></tr>
+<tr><td>FR-06</td><td><code>POST /predict</code> nhận multipart, field <code>file</code> là <code>.npz</code> gồm <code>img</code> <code>(T, 10, 24, 24)</code> và <code>doy</code> <code>(T,)</code>.</td><td>TC-06, TC-09</td></tr>
+<tr><td>FR-07</td><td>Response gồm <code>pred</code> 24 × 24, <code>confidence</code>, <code>status</code>, <code>class_names</code>, <code>area_ha</code>, <code>model_version</code>, <code>latency_ms</code>.</td><td>TC-09, <code>scripts/smoke_api.py</code></td></tr>
+<tr><td>FR-08</td><td><code>status</code> = OK khi confidence ≥ 0,80; UNCERTAIN khi nhỏ hơn; FALLBACK với <code>pred = null</code> khi mô hình lỗi hoặc quá 10 s.</td><td>TC-02, TC-03, TC-04</td></tr>
+<tr><td>FR-09</td><td>Input sai (không phải npz, có object pickle, thiếu key, sai shape, T &gt; 366, giá trị ngoài miền) trả 422 và không gọi mô hình.</td><td>TC-05, ATK-03..07, ATK-10</td></tr>
+<tr><td>FR-10</td><td>Body lớn hơn 5 MB + 64 KB trả 413 trước khi đọc. Khi đã có 5 suy luận chưa xong, trả 503 kèm <code>Retry-After</code>.</td><td>ATK-08, ATK-09</td></tr>
+</table>
+<table class="req">
+<caption>Yêu cầu chức năng của app demo và phát hành</caption>
+<tr><th style="width:10%">Mã</th><th>Yêu cầu</th><th style="width:28%">Kiểm chứng</th></tr>
+<tr><td>FR-11</td><td>Người dùng chọn một trong 25 ô (1,2 km × 1,2 km) của tập test.</td><td>AppTest, kiểm tra thủ công</td></tr>
+<tr><td>FR-12</td><td>Người dùng chọn vùng bằng công cụ hình chữ nhật trên bản đồ, hoặc chọn cả ô bằng "Whole region".</td><td>AppTest</td></tr>
+<tr><td>FR-13</td><td>Nút "Analyze selected area" tô màu vùng theo lớp dự đoán và hiện bảng diện tích (ha) từng lớp, có dòng nền và tổng.</td><td>AppTest, self-check <code>demo_core</code></td></tr>
+<tr><td>FR-14</td><td>Công tắc "Show ground truth (PASTIS)" hiện nhãn thật thay cho dự đoán.</td><td>AppTest</td></tr>
+<tr><td>FR-16</td><td>Mỗi push và pull request chạy ruff và pytest trên GitHub Actions.</td><td>Ảnh Actions</td></tr>
+<tr><td>FR-17</td><td>Khi nhánh <code>main</code> xanh, build hai image <code>quanluuu/deepsat-api</code> và <code>quanluuu/deepsat-demo</code>, chạy smoke test rồi push lên Docker Hub.</td><td>TC-09, ảnh Docker Hub</td></tr>
+</table>
+
+<h2>Yêu cầu phi chức năng</h2>
+<p>Mỗi yêu cầu phi chức năng có một ngưỡng đo được. Ngưỡng được chốt trước khi đo, để kết quả đo không ảnh hưởng đến ngưỡng.</p>
+<table class="req">
+<caption>Yêu cầu phi chức năng và ngưỡng</caption>
+<tr><th style="width:10%">Mã</th><th style="width:17%">Thuộc tính</th><th>Yêu cầu và ngưỡng</th><th style="width:18%">Kiểm chứng</th></tr>
+<tr><td>NFR-01</td><td>Độ chính xác</td><td>Trên cửa sổ test fold 5: OA ≥ 74,6% và mIoU ≥ 48,9% (số của model card trừ 5 điểm).</td><td>TC-06</td></tr>
+<tr><td>NFR-02</td><td>Hiệu năng</td><td>Với 5 người dùng đồng thời trên CPU: p95 thời gian phản hồi &lt; 5 s, tỉ lệ lỗi &lt; 1%.</td><td>TC-10 (k6)</td></tr>
+<tr><td>NFR-03</td><td>Sẵn sàng</td><td><code>/health</code> trả 200 trong 1 s sau khi mô hình đã nạp, kể cả khi đang có suy luận.</td><td>TC-01, ATK-09</td></tr>
+<tr><td>NFR-04</td><td>Môi trường</td><td>Service chạy không cần GPU và không cần Internet; weights nằm sẵn trên đĩa.</td><td>TC-09</td></tr>
+<tr><td>NFR-05</td><td>Tài nguyên</td><td>Một tiến trình API dùng dưới 1 GB RAM khi suy luận một cửa sổ.</td><td>Đo cục bộ (889 MB)</td></tr>
+<tr><td>NFR-06</td><td>An toàn</td><td>Không unpickle dữ liệu người dùng (<code>allow_pickle=False</code>); chặn decompression bomb trước khi giải nén; chặn NaN/Inf và giá trị ngoài miền.</td><td>ATK-03..08, ATK-10</td></tr>
+<tr><td>NFR-07</td><td>Truy vết</td><td>Mọi response của <code>/health</code> và <code>/predict</code> có <code>model_version</code>.</td><td>TC-01, TC-09</td></tr>
+<tr><td>NFR-08</td><td>Tất định</td><td>Cùng input gửi hai lần cho cùng <code>pred</code> và cùng <code>confidence</code>.</td><td>TC-07</td></tr>
+<tr><td>NFR-09</td><td>Bền vững</td><td>Nhiễu ngẫu nhiên ±1% reflectance giữ ít nhất 95% pixel không đổi lớp.</td><td>TC-08</td></tr>
+<tr><td>NFR-10</td><td>Khả chuyển</td><td>Chạy bằng một lệnh <code>docker run</code>; mã nguồn chạy với Python ≥ 3.11.</td><td>TC-09</td></tr>
+<tr><td>NFR-11</td><td>Bảo trì</td><td>Lint (ruff) và test (pytest) chạy tự động mỗi commit; test mock không cần weights.</td><td>CI</td></tr>
+<tr><td>NFR-12</td><td>Dễ dùng</td><td>Người dùng app xem được kết quả trong 3 thao tác: chọn ô, chọn vùng, bấm Analyze.</td><td>Kiểm tra thủ công</td></tr>
+<tr><td>NFR-13</td><td>Giấy phép</td><td>Tuân thủ Apache 2.0 (mã), DINOv3 License (weights), CC BY 4.0 (PASTIS); ghi nguồn trong README và model card.</td><td>Rà soát tài liệu</td></tr>
+</table>
+<p>Ngưỡng NFR-01 lấy từ số đo trên tập test trừ đi biên 5 điểm. Lý do: TC-06 đo trên 300 cửa sổ chứ không phải toàn bộ tập test, nên số đo dao động. Với 50 cửa sổ, khoảng tin cậy bootstrap 95% của OA là 65,0..78,4%, quá rộng; vì vậy cỡ mẫu được tăng lên 300. Ngưỡng NFR-02 là 5 s vì một suy luận trên CPU mất khoảng 2,3 s (p50, đo cục bộ, 10 luồng), và 5 người dùng dùng chung một tiến trình.</p>
+
+<h2>Ca sử dụng</h2>
+<h3>Biểu đồ ca sử dụng</h3>
+<figure>
+<svg viewBox="0 0 640 420" width="600" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman" font-size="13">
+  <rect x="150" y="10" width="340" height="400" fill="none" stroke="#1f4e79" stroke-width="1.5"/>
+  <text x="320" y="30" text-anchor="middle" font-weight="bold">Hệ thống Crop recognition</text>
+  <g fill="#fff" stroke="#111">
+    <ellipse cx="320" cy="62" rx="140" ry="17"/><ellipse cx="320" cy="104" rx="140" ry="17"/>
+    <ellipse cx="320" cy="146" rx="140" ry="17"/><ellipse cx="320" cy="196" rx="140" ry="17"/>
+    <ellipse cx="320" cy="238" rx="140" ry="17"/><ellipse cx="320" cy="288" rx="140" ry="17"/>
+    <ellipse cx="320" cy="330" rx="140" ry="17"/><ellipse cx="320" cy="380" rx="140" ry="17"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="320" y="66">UC-01 Xem bản đồ cây trồng</text><text x="320" y="108">UC-02 Xem diện tích theo loại cây</text>
+    <text x="320" y="150">UC-03 So sánh với nhãn thật</text><text x="320" y="200">UC-04 Dự đoán qua API</text>
+    <text x="320" y="242">UC-05 Kiểm tra tình trạng service</text><text x="320" y="292">UC-06 Huấn luyện, đánh giá mô hình</text>
+    <text x="320" y="334">UC-07 Tính sẵn dữ liệu demo</text><text x="320" y="384">UC-08 Phát hành phiên bản mới</text>
+  </g>
+  <g stroke="#111" fill="none">
+    <circle cx="60" cy="80" r="9"/><path d="M60 89v24M44 98h32M60 113l-12 16M60 113l12 16"/>
+    <circle cx="60" cy="200" r="9"/><path d="M60 209v24M44 218h32M60 233l-12 16M60 233l12 16"/>
+    <circle cx="580" cy="200" r="9"/><path d="M580 209v24M564 218h32M580 233l-12 16M580 233l12 16"/>
+    <circle cx="60" cy="320" r="9"/><path d="M60 329v24M44 338h32M60 353l-12 16M60 353l12 16"/>
+    <circle cx="580" cy="360" r="9"/><path d="M580 369v24M564 378h32M580 393l-12 16M580 393l12 16"/>
+  </g>
+  <g text-anchor="middle" font-size="12">
+    <text x="60" y="146">Người dùng</text><text x="60" y="160">nghiên cứu</text>
+    <text x="60" y="266">Nhà phát triển</text><text x="60" y="280">tích hợp</text>
+    <text x="580" y="266">Người vận hành</text>
+    <text x="60" y="386">Nhà nghiên cứu</text><text x="60" y="400">học máy</text>
+    <text x="580" y="420">GitHub Actions</text>
+  </g>
+  <g stroke="#555">
+    <path d="M78 95L180 62M78 98L180 104M78 101L180 146"/>
+    <path d="M78 218L180 196"/>
+    <path d="M562 218L460 238M562 214L460 196"/>
+    <path d="M78 336L180 288M78 340L180 330"/>
+    <path d="M78 344L180 380M562 378L460 380"/>
+  </g>
+</svg>
+<figcaption>Biểu đồ ca sử dụng của hệ thống</figcaption>
+</figure>
+<p>Hệ thống có năm tác nhân. Người dùng nghiên cứu làm việc với app demo (UC-01..03). Nhà phát triển tích hợp gọi API (UC-04). Người vận hành chạy container, theo dõi <code>/health</code> và cũng có thể gọi <code>/predict</code> để kiểm tra. Nhà nghiên cứu học máy huấn luyện mô hình, tạo dữ liệu demo và đẩy code (UC-06..08). GitHub Actions là tác nhân hệ thống: nó thực hiện UC-08 khi có commit mới.</p>
+
+<h3>Đặc tả ca sử dụng</h3>
+<table>
+<caption>Đặc tả UC-01 Xem bản đồ cây trồng</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Người dùng nghiên cứu</td></tr>
+<tr><td>Tiền điều kiện</td><td>App đang chạy; file <code>app/data/demo_patches.npz</code> có mặt</td></tr>
+<tr><td>Luồng chính</td><td>1. Người dùng mở app, thấy ảnh vệ tinh của ô mặc định và khung "Selected area".<br>2. Người dùng chọn một ô trong danh sách "Available region (1.2 km × 1.2 km)".<br>3. Người dùng kéo công cụ hình chữ nhật để chọn vùng.<br>4. Người dùng bấm "Analyze selected area".<br>5. App tô màu vùng theo lớp dự đoán.</td></tr>
+<tr><td>Luồng thay thế</td><td>3a. Người dùng bấm "Whole region": vùng là cả ô 120 × 120 pixel.<br>3b. Người dùng bấm "Reselect area": vùng trở về mặc định 60 × 60 pixel.<br>3c. Vùng vẽ vượt ra ngoài ô: app cắt vùng theo biên ô.</td></tr>
+<tr><td>Ngoại lệ</td><td>Thiếu file dữ liệu: app báo <code>Demo data not found</code>.</td></tr>
+<tr><td>Hậu điều kiện</td><td>Vùng chọn hiển thị bản đồ lớp dự đoán, màu theo bảng màu cố định của 19 lớp.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-11, FR-12, FR-13, NFR-12</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-02 Xem diện tích theo loại cây</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Người dùng nghiên cứu</td></tr>
+<tr><td>Tiền điều kiện</td><td>Đã thực hiện UC-01 đến bước 4</td></tr>
+<tr><td>Luồng chính</td><td>1. App đếm số pixel mỗi lớp trong vùng chọn.<br>2. App đổi sang ha (1 pixel = 0,01 ha).<br>3. App hiện bảng: ô màu, tên lớp, diện tích, sắp xếp giảm dần, kèm dòng Background và dòng tổng.</td></tr>
+<tr><td>Hậu điều kiện</td><td>Tổng diện tích các dòng (gồm Background) bằng diện tích vùng chọn.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-13</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-03 So sánh với nhãn thật</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Người dùng nghiên cứu</td></tr>
+<tr><td>Tiền điều kiện</td><td>Đã thực hiện UC-01</td></tr>
+<tr><td>Luồng chính</td><td>1. Người dùng bật "Show ground truth (PASTIS)".<br>2. App tô vùng chọn theo nhãn thật thay cho dự đoán.<br>3. Người dùng tắt công tắc để quay lại dự đoán.</td></tr>
+<tr><td>Ràng buộc</td><td>Bảng diện tích vẫn tính từ dự đoán, không từ nhãn thật.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-14</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-04 Dự đoán qua API</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Nhà phát triển tích hợp (qua phần mềm client)</td></tr>
+<tr><td>Tiền điều kiện</td><td>Container <code>quanluuu/deepsat-api</code> đang chạy; mô hình đã nạp</td></tr>
+<tr><td>Luồng chính</td><td>1. Client đóng gói <code>img</code> và <code>doy</code> thành file <code>.npz</code>.<br>2. Client gửi <code>POST /predict</code> với field <code>file</code>.<br>3. API kiểm tra kích thước, cấu trúc và miền giá trị của file.<br>4. API tiền xử lý giống lúc huấn luyện và chạy mô hình.<br>5. API trả JSON với <code>status</code> OK, <code>pred</code>, <code>confidence</code>, <code>area_ha</code>, <code>model_version</code>, <code>latency_ms</code>.</td></tr>
+<tr><td>Luồng thay thế</td><td>5a. Confidence &lt; 0,80: <code>status</code> = UNCERTAIN; client phải cho người dùng kiểm tra lại.<br>4a. Mô hình lỗi hoặc quá 10 s: <code>status</code> = FALLBACK, <code>pred</code> = null, có <code>message</code>.</td></tr>
+<tr><td>Ngoại lệ</td><td>3a. File sai: HTTP 422, mô hình không chạy.<br>2a. Body &gt; 5 MB + 64 KB: HTTP 413.<br>2b. Đã có 5 suy luận chưa xong: HTTP 503 kèm <code>Retry-After</code>.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-06..FR-10, NFR-02, NFR-06, NFR-07</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-05 Kiểm tra tình trạng service</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Người vận hành, Docker HEALTHCHECK, GitHub Actions</td></tr>
+<tr><td>Luồng chính</td><td>1. Gửi <code>GET /health</code>.<br>2. API trả <code>{"status": "ok", "model_version": ..., "device": "cpu"}</code>.</td></tr>
+<tr><td>Ngoại lệ</td><td>Mô hình chưa nạp xong: kết nối bị từ chối; bên gọi thử lại (smoke test chờ tối đa 180 s).</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-05, NFR-03, NFR-07</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-06 Huấn luyện và đánh giá mô hình</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Nhà nghiên cứu học máy</td></tr>
+<tr><td>Tiền điều kiện</td><td>Có PASTIS24, mã và weights DINOv3, GPU (hoặc Kaggle T4); đường dẫn đã sửa trong YAML</td></tr>
+<tr><td>Luồng chính</td><td>1. Chạy <code>segmentation_training_transf.py --config ... --device 0</code>.<br>2. Script huấn luyện, đánh giá eval mỗi 2.000 bước, ghi <code>best.pth</code> khi mIoU tăng.<br>3. Chạy lại với <code>--test_only best.pth</code> để lấy số test.</td></tr>
+<tr><td>Ngoại lệ</td><td>Không có GPU: script dừng với <code>No allowed device is found</code>. Thiếu bộ nhớ GPU: giảm <code>batch_size</code>.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-01..FR-04</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-07 Tính sẵn dữ liệu demo</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Nhà nghiên cứu học máy</td></tr>
+<tr><td>Luồng chính</td><td>1. Chạy <code>python -m app.precompute --checkpoint best.pth --num-patches 25</code>.<br>2. Script chọn 25 ô test có nhiều loại cây nhất, chạy mô hình trên 25 cửa sổ mỗi ô và ghép lại.<br>3. Script ghi ảnh RGB, dự đoán, nhãn thật và tọa độ vào <code>demo_patches.npz</code>.</td></tr>
+<tr><td>Hậu điều kiện</td><td>App đọc được file mới mà không cần sửa code.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-15</td></tr>
+</table>
+<table>
+<caption>Đặc tả UC-08 Phát hành phiên bản mới</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Tác nhân</td><td>Nhà nghiên cứu học máy (đẩy code), GitHub Actions (thực hiện)</td></tr>
+<tr><td>Luồng chính</td><td>1. Đẩy commit lên <code>main</code> hoặc mở pull request.<br>2. Actions chạy ruff và pytest.<br>3. Nếu <code>main</code> xanh: Actions tải weights từ GitHub Release, build hai image, chạy smoke test.<br>4. Actions push image lên Docker Hub.</td></tr>
+<tr><td>Ngoại lệ</td><td>Lint hoặc test đỏ: dừng, không build. Smoke test đỏ: không push.</td></tr>
+<tr><td>Yêu cầu liên quan</td><td>FR-16, FR-17, NFR-10, NFR-11</td></tr>
+</table>
+
+<h2>Ràng buộc, giả định và rủi ro</h2>
+<table>
+<caption>Ràng buộc của dự án</caption>
+<tr><th style="width:22%">Loại</th><th>Ràng buộc</th></tr>
+<tr><td>Phần cứng</td><td>Máy phát triển có GPU MX550 (chỉ đủ batch 1). Huấn luyện thật chạy trên Kaggle free tier: Tesla T4 16 GB, giới hạn thời gian mỗi phiên.</td></tr>
+<tr><td>Dữ liệu</td><td>Chỉ có PASTIS24 (Pháp, một mùa vụ). Dữ liệu demo phải dẫn xuất từ PASTIS và ghi nguồn theo CC BY 4.0.</td></tr>
+<tr><td>Phụ thuộc</td><td>DINOv3 cần Python ≥ 3.11 và mã nguồn <code>facebookresearch/dinov3</code> tại commit cố định <code>6876159</code>.</td></tr>
+<tr><td>Bảo mật</td><td>Không commit weights, dữ liệu gốc hay token. Weights phát hành qua GitHub Release <code>weights-v1</code>.</td></tr>
+<tr><td>Tương thích</td><td>Không sửa lớp <code>TSViT</code> gốc, để checkpoint và config cũ vẫn chạy.</td></tr>
+</table>
+<table>
+<caption>Rủi ro nhận diện ở giai đoạn phân tích</caption>
+<tr><th style="width:30%">Rủi ro</th><th>Ảnh hưởng</th><th style="width:30%">Cách giảm</th></tr>
+<tr><td>DINOv3 học trên ảnh web, khác ảnh vệ tinh 10 m</td><td>Đặc trưng không phù hợp, độ chính xác thấp hơn TSViT gốc</td><td>Đo trên tập test; giữ TSViT gốc làm mốc so sánh</td></tr>
+<tr><td>DINOv3 chỉ nhận 3 băng RGB</td><td>Mất thông tin hồng ngoại (B8, B11, B12) quan trọng cho thực vật</td><td>Ghi rõ trong model card; hướng phát triển</td></tr>
+<tr><td>Kaggle ngắt phiên</td><td>Mất tiến trình huấn luyện</td><td>Chạy thử ngắn để chốt số epoch trước khi chạy đủ</td></tr>
+<tr><td>Suy luận CPU chậm</td><td>Không đạt NFR-02</td><td>Giới hạn hàng đợi, trả 503 sớm; đo bằng k6</td></tr>
+<tr><td>File upload độc hại</td><td>Sập service hoặc chạy mã tùy ý</td><td>Kiểm tra input trước khi gọi mô hình; 10 test tấn công</td></tr>
+</table>
+
+<h2>Tiểu kết chương</h2>
+<p>Chương 1 đã xác định bài toán: phân đoạn 19 lớp cây trồng theo pixel từ chuỗi ảnh Sentinel-2. Phân tích dữ liệu trên 60.825 cửa sổ PASTIS24 cho thấy ba đặc điểm chính. Thứ nhất, lớp mất cân bằng mạnh. Thứ hai, số ngày chụp mỗi cửa sổ khác nhau và một phần vượt giới hạn 60 của mô hình. Thứ ba, các loại cây khác nhau rõ ở hình dạng đường NDVI theo mùa. Từ bài toán, người dùng và dữ liệu, chương rút ra 17 yêu cầu chức năng, 13 yêu cầu phi chức năng có ngưỡng đo được và 8 ca sử dụng. Chương 2 thiết kế hệ thống để đáp ứng các yêu cầu này.</p>
+</section>

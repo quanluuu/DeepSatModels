@@ -1,0 +1,36 @@
+<section class="chapter" data-num="0">
+<h1>Mở đầu</h1>
+
+<h2>Lý do chọn đề tài</h2>
+<p>Bản đồ loại cây trồng cho biết trên mỗi thửa ruộng đang trồng gì. Cơ quan nông nghiệp dùng bản đồ này để ước tính sản lượng, kiểm tra hồ sơ hỗ trợ và theo dõi luân canh. Nhà nghiên cứu dùng nó để mô hình hóa sử dụng đất. Cách làm truyền thống là khảo sát thực địa. Khảo sát tốn công, chậm và chỉ phủ được một phần diện tích.</p>
+<p>Vệ tinh Sentinel-2 của chương trình Copernicus chụp lại cùng một vùng khoảng 5 ngày một lần, độ phân giải 10 m, miễn phí. Một loại cây có chu kỳ sinh trưởng riêng: lúa mì mùa đông xanh từ cuối thu đến đầu hè, ngô chỉ xanh từ tháng 6 đến tháng 9. Vì vậy chuỗi ảnh theo thời gian phân biệt được các loại cây mà một ảnh đơn lẻ không phân biệt được.</p>
+<p>Các mô hình học sâu cho chuỗi ảnh vệ tinh (SITS) đã đạt kết quả tốt trên bộ dữ liệu chuẩn PASTIS. TSViT (CVPR 2023) là một trong các mô hình mạnh nhất. Tuy nhiên, mã nguồn nghiên cứu thường dừng ở mức huấn luyện và đánh giá. Người dùng không chuyên không chạy được, không có API, không có kiểm thử và không có quy trình phát hành. Đề tài này đi tiếp từ mã nguồn nghiên cứu đến một sản phẩm chạy được, kiểm thử được và triển khai được.</p>
+
+<h2>Mục tiêu</h2>
+<ol>
+<li>Xây dựng mô hình <code>TSViT_DINOv3</code>: thay lớp nhúng patch tuyến tính của TSViT bằng bộ mã hóa ảnh DINOv3 ViT-S/16 đóng băng. Huấn luyện và đánh giá trên PASTIS24 fold 1.</li>
+<li>Đóng gói mô hình thành API suy luận HTTP có confidence, trạng thái OK / UNCERTAIN / FALLBACK và phiên bản mô hình.</li>
+<li>Xây dựng app demo "Crop recognition": người dùng chọn vùng trên ảnh vệ tinh và xem bản đồ cây trồng cùng diện tích (ha) từng loại.</li>
+<li>Kiểm thử hệ thống bằng 10 test case (mock, AI, automation) và 10 test case tấn công, sửa các lỗ hổng tìm được.</li>
+<li>Tự động hóa CI/CD bằng GitHub Actions và phát hành hai Docker image công khai trên Docker Hub.</li>
+</ol>
+
+<h2>Đối tượng và phạm vi</h2>
+<p><b>Đối tượng</b> là bài toán phân đoạn ngữ nghĩa loại cây trồng theo pixel từ chuỗi ảnh Sentinel-2, và hệ thống phần mềm phục vụ bài toán đó.</p>
+<p><b>Phạm vi dữ liệu</b> là bộ PASTIS24: 2.433 ô ảnh 128 × 128 pixel ở bốn vùng của Pháp, cắt thành cửa sổ 24 × 24 pixel, 19 lớp (18 loại cây và nền). Mô hình chỉ được huấn luyện và đánh giá trên fold 1 (train fold 1-3, eval fold 4, test fold 5).</p>
+<p><b>Ngoài phạm vi</b>: dữ liệu ngoài nước Pháp hoặc ngoài mùa vụ của PASTIS, ảnh Sentinel-2 tải trực tiếp từ Copernicus, xác thực người dùng, và huấn luyện đối kháng.</p>
+
+<h2>Phương pháp thực hiện</h2>
+<p>Dự án làm theo quy trình hướng đặc tả. Mỗi phần việc bắt đầu bằng một file SPEC ghi mục tiêu, tiêu chí chấp nhận, lệnh chạy và ranh giới. Sau đó SPEC được chia thành các task nhỏ. Mỗi task có tiêu chí chấp nhận và cách kiểm tra. Code được viết theo vòng đỏ - xanh của TDD: viết test thất bại trước, sau đó viết code tối thiểu để test qua, rồi chạy lại toàn bộ test để bắt hồi quy. Mỗi task kết thúc bằng một commit, nên lịch sử Git cho thấy dự án được xây dựng từng bước.</p>
+<p>Mọi con số trong báo cáo là số đo thật. Nguồn của từng số liệu được liệt kê ở Phụ lục C.</p>
+
+<h2>Cấu trúc báo cáo</h2>
+<p>Ngoài phần mở đầu và kết luận, báo cáo gồm bốn chương và ba phụ lục:</p>
+<ul>
+<li><b>Chương 1 - Phân tích</b>: bài toán, người dùng, phân tích dữ liệu PASTIS24, yêu cầu chức năng và phi chức năng, ca sử dụng.</li>
+<li><b>Chương 2 - Thiết kế</b>: kiến trúc tổng thể, thiết kế mô hình, hợp đồng API, giao diện, container, pipeline CI/CD và thiết kế kiểm thử.</li>
+<li><b>Chương 3 - Xây dựng</b>: hiện thực từng module, thí nghiệm huấn luyện, kết quả kiểm thử và tấn công.</li>
+<li><b>Chương 4 - Triển khai</b>: phát hành trên Docker Hub, CI/CD chạy thật, hướng dẫn vận hành, kiểm thử tải và rủi ro còn lại.</li>
+<li><b>Phụ lục A</b>: đường dẫn GitHub, sản phẩm, thiết kế và dữ liệu. <b>Phụ lục B</b>: mã nguồn chính. <b>Phụ lục C</b>: bằng chứng và nguồn số liệu.</li>
+</ul>
+</section>

@@ -99,3 +99,30 @@ def test_heading_kept_with_next_block():
 def test_heading_before_table_is_not_wrapped():
     html = '<h2 id="a">1.1. A</h2>\n<table><caption>Bảng 1.1: T</caption></table>'
     assert build.keep_headings(html) == html
+
+
+def test_named_references_resolve():
+    figs, tabs = [], []
+    body = build.chapter('1', '<h1>A</h1><p>Xem [[bands]] và [[curve]].</p><table><caption data-ref="x0">X</caption>'
+                         '</table><table><caption data-ref="bands">Băng</caption></table>'
+                         '<figure><figcaption data-ref="curve">Đường</figcaption></figure>', [], figs, tabs)
+    assert 'Xem Bảng 1.2 và Hình 1.1.' in build.resolve_refs(body, figs, tabs)
+
+
+def test_unknown_reference_fails():
+    import pytest
+    with pytest.raises(KeyError):
+        build.resolve_refs('<p>[[missing]]</p>', [], [])
+
+
+def test_named_section_reference():
+    toc, figs, tabs = [], [], []
+    body = build.chapter('2', '<h1>B</h1><h2>X</h2><h2>Y</h2><h3 data-ref="sched">Lịch học</h3><p>[[sched]]</p>',
+                         toc, figs, tabs)
+    assert '<p>Mục 2.2.1</p>' in build.resolve_refs(body, figs, tabs, toc)
+
+
+def test_reference_number_only():
+    toc, figs, tabs = [], [], []
+    body = build.chapter('2', '<h1>B</h1><h2 data-ref="a">X</h2><p>mục [[a:n]], [[a]]</p>', toc, figs, tabs)
+    assert '<p>mục 2.1, Mục 2.1</p>' in build.resolve_refs(body, figs, tabs, toc)

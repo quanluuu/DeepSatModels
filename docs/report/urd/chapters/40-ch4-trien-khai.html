@@ -137,9 +137,9 @@ git push origin v1.0.0
 <img src="../img/dockerhub-tags.png" style="width:95%">
 <figcaption>Trang Tags của quanluuu/deepsat-api trên Docker Hub ngày 03/11/2026: ba tag cùng một digest</figcaption>
 </figure>
-<p>Ba tag phát hành ngày 03/11 trỏ cùng một digest <code>e7baf204513f</code>, vì cùng được build từ commit <code>c3467e8</code>. Image API nặng 565 MiB khi nén. Trong đó torch CPU chiếm phần lớn; checkpoint chỉ 89 MB. Bảng 4.8 so kích thước với ngân sách mà CI kiểm (ngân sách tính trên kích thước giải nén mà <code>docker image inspect</code> báo).</p>
+<p>Ba tag phát hành ngày 03/11 trỏ cùng một digest <code>e7baf204513f</code>, vì cùng được build từ commit <code>c3467e8</code>. Image API nặng 565 MiB khi nén. Trong đó torch CPU chiếm phần lớn; checkpoint chỉ 89 MB. [[sizes]] so kích thước với ngân sách mà CI kiểm (ngân sách tính trên kích thước giải nén mà <code>docker image inspect</code> báo).</p>
 <table>
-<caption>Kích thước image so với ngân sách</caption>
+<caption data-ref="sizes">Kích thước image so với ngân sách</caption>
 <tr><th style="width:22%">Image</th><th>Nén (Docker Hub)</th><th>Ngân sách giải nén (CI)</th><th>Kết quả</th></tr>
 <tr><td><code>deepsat-api</code></td><td>565 MiB</td><td>&lt; 2,5 GB</td><td class="ok">Đạt ở mọi lần chạy xanh</td></tr>
 <tr><td><code>deepsat-demo</code></td><td>177 MiB</td><td>&lt; 600 MB</td><td class="ok">Đạt ở mọi lần chạy xanh</td></tr>
@@ -160,9 +160,9 @@ curl http://localhost:8000/health
 </pre>
 <figure>
 <img src="../img/predict-response.png" style="width:100%">
-<figcaption>Response thật của POST /predict với tests/fixtures/window.npz: status OK, confidence 0,9245</figcaption>
+<figcaption data-ref="predictshot">Response thật của POST /predict với tests/fixtures/window.npz: status OK, confidence 0,9245</figcaption>
 </figure>
-<p>Response ở Hình 4.6 có <code>status</code> OK, <code>confidence</code> 0,9245 và bản đồ 24 × 24. Bản đồ này khớp 576/576 pixel với kết quả tính sẵn của app demo cho cùng cửa sổ. Thời gian xử lý thay đổi theo máy; trên CPU của máy phát triển là 0,5-1,7 s khi không có tải.</p>
+<p>Response ở [[predictshot]] có <code>status</code> OK, <code>confidence</code> 0,9245 và bản đồ 24 × 24. Bản đồ này khớp 576/576 pixel với kết quả tính sẵn của app demo cho cùng cửa sổ. Thời gian xử lý thay đổi theo máy; trên CPU của máy phát triển là 0,5-1,7 s khi không có tải.</p>
 
 <h3>Kiểm tra nhanh bằng smoke test</h3>
 <pre class="code" data-lang="bash">python scripts/smoke_api.py http://localhost:8000 --wait 180
@@ -234,10 +234,10 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <img src="../qa/tc09-ci-smoke.png" style="width:95%">
 <figcaption>Log bước smoke test API trong GitHub Actions (TC-09): 7/7 kiểm tra PASS</figcaption>
 </figure>
-<p>Trên CI, smoke test cho confidence 0,9245 và latency 523 ms. Confidence này bằng đúng confidence của TC-07 chạy trên Windows và của response ở Hình 4.6: mô hình trong container Linux cho kết quả giống mô hình chạy trực tiếp. Hình 4.8 cho thấy các test hợp đồng và tấn công cũng chạy trên CI ở mỗi lần push.</p>
+<p>Trên CI, smoke test cho confidence 0,9245 và latency 523 ms. Confidence này bằng đúng confidence của TC-07 chạy trên Windows và của response ở [[predictshot]]: mô hình trong container Linux cho kết quả giống mô hình chạy trực tiếp. [[atkci]] cho thấy các test hợp đồng và tấn công cũng chạy trên CI ở mỗi lần push.</p>
 <figure>
 <img src="../qa/atk-ci-green.png" style="width:95%">
-<figcaption>Job test-api trên CI: 40 test (TC-01..05 và ATK-03..10) đều pass</figcaption>
+<figcaption data-ref="atkci">Job test-api trên CI: 40 test (TC-01..05 và ATK-03..10) đều pass</figcaption>
 </figure>
 
 <h2>Hiệu năng và kiểm thử tải</h2>
@@ -292,9 +292,9 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <li><b>Lần 2: hủy suy luận bị bỏ rơi.</b> Khi timeout, API gọi <code>future.cancel()</code>. FALLBACK về 0%, throughput tăng 2,5 lần. p95 vẫn 5,62 s vì 5 người dùng chia nhau một CPU.</li>
 <li><b>Lần 3 và 4: đạt tiêu chí.</b> Cả hai lần đều đạt p95 &lt; 5 s. Lần 4 nhanh hơn lần 3, nhưng bản sửa giới hạn hàng đợi không làm suy luận nhanh hơn: hai lần đo cách nhau một ngày trên cùng laptop, tải nền của máy khác nhau. Kết luận đúng chỉ là: giới hạn 5 suy luận không gây 503 nào với 5 người dùng, và p95 vẫn dưới 5 s.</li>
 </ul>
-<p>Một request đơn lẻ khi không tải mất 0,5-1,1 s trong smoke test và các lần gọi thử; model card ghi p50 2,3 s khi đo 10 lần liên tiếp với 10 luồng. Với 5 người dùng và một worker, mỗi request chờ trung bình vài suy luận phía trước, nên p50 cỡ 2-5 s là hợp lý. Ước lượng sức chứa: với throughput 1,37 req/s đo ở lần 4, một tiến trình phục vụ khoảng 82 cửa sổ mỗi phút, tức khoảng 470 ha mỗi phút. Muốn tăng, cần chạy nhiều container sau một bộ cân bằng tải (Mục 4.9), mỗi container trên phần CPU riêng.</p>
+<p>Một request đơn lẻ khi không tải mất 0,5-1,1 s trong smoke test và các lần gọi thử; model card ghi p50 2,3 s khi đo 10 lần liên tiếp với 10 luồng. Với 5 người dùng và một worker, mỗi request chờ trung bình vài suy luận phía trước, nên p50 cỡ 2-5 s là hợp lý. Ước lượng sức chứa: với throughput 1,37 req/s đo ở lần 4, một tiến trình phục vụ khoảng 82 cửa sổ mỗi phút, tức khoảng 470 ha mỗi phút. Muốn tăng, cần chạy nhiều container sau một bộ cân bằng tải ([[sec-prod]]), mỗi container trên phần CPU riêng.</p>
 
-<h2>Giám sát và vận hành</h2>
+<h2 data-ref="sec-monitor">Giám sát và vận hành</h2>
 <p>Hệ thống hiện chưa có hạ tầng giám sát riêng. Các tín hiệu dưới đây đã có sẵn trong hệ thống và đủ để giám sát ở mức cơ bản; ngưỡng cảnh báo trong bảng là đề xuất, chưa được triển khai.</p>
 <table>
 <caption>Tín hiệu giám sát có sẵn và ngưỡng cảnh báo đề xuất</caption>
@@ -304,17 +304,17 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <tr><td>Độ trễ</td><td><code>latency_ms</code> trong response</td><td>p95 &gt; 5 s trong 5 phút</td></tr>
 <tr><td>Quá tải</td><td>Tỉ lệ HTTP 503</td><td>&gt; 5% request trong 5 phút</td></tr>
 <tr><td>Lỗi mô hình</td><td>Tỉ lệ <code>status = FALLBACK</code></td><td>&gt; 1% request</td></tr>
-<tr><td>Trôi dữ liệu</td><td>Tỉ lệ <code>status = UNCERTAIN</code></td><td>Lệch xa mức 19% đo trên 300 cửa sổ fold 5 (Mục 3.4.3)</td></tr>
+<tr><td>Trôi dữ liệu</td><td>Tỉ lệ <code>status = UNCERTAIN</code></td><td>Lệch xa mức 19% đo trên 300 cửa sổ fold 5 ([[sec-conf]])</td></tr>
 <tr><td>Input xấu</td><td>Tỉ lệ HTTP 422 và nội dung <code>detail</code></td><td>Tăng đột biến: client gửi sai định dạng hoặc dò tìm lỗ hổng</td></tr>
 </table>
 <p>Tỉ lệ UNCERTAIN là tín hiệu đáng giá nhất về chất lượng. Trên dữ liệu giống huấn luyện, khoảng 19% cửa sổ có confidence dưới 0,80. Nếu người dùng gửi ảnh vùng khác hoặc năm khác, phân phối dữ liệu đổi và tỉ lệ này thường tăng. Khi đó cần đánh giá lại mô hình trước khi tin kết quả.</p>
 
-<h2>Mô hình triển khai đề xuất cho môi trường thật</h2>
+<h2 data-ref="sec-prod">Mô hình triển khai đề xuất cho môi trường thật</h2>
 <figure>
 <img src="img/ch4-production.svg" style="width:100%">
-<figcaption>Mô hình triển khai đề xuất: reverse proxy phía trước nhiều container API (chưa triển khai)</figcaption>
+<figcaption data-ref="prod">Mô hình triển khai đề xuất: reverse proxy phía trước nhiều container API (chưa triển khai)</figcaption>
 </figure>
-<p>Hệ thống hiện tại chỉ nên chạy trong mạng tin cậy. Để mở cho Internet, Hình 4.10 đề xuất đặt một reverse proxy (ví dụ nginx) phía trước. Mỗi chức năng của proxy đóng một rủi ro cụ thể ở Mục 4.11:</p>
+<p>Hệ thống hiện tại chỉ nên chạy trong mạng tin cậy. Để mở cho Internet, [[prod]] đề xuất đặt một reverse proxy (ví dụ nginx) phía trước. Mỗi chức năng của proxy đóng một rủi ro cụ thể ở mục [[sec-risks4:n]]:</p>
 <table>
 <caption>Chức năng của reverse proxy và rủi ro tương ứng</caption>
 <tr><th style="width:34%">Chức năng</th><th>Rủi ro được đóng</th></tr>
@@ -328,9 +328,9 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <p>Thiết kế API không cần đổi để chạy sau proxy: mỗi container vẫn tự giới hạn 5 suy luận và tự trả 503, nên proxy có thể thử container khác khi nhận 503.</p>
 
 <h2>Xử lý sự cố</h2>
-<p>Bảng 4.15 liệt kê các sự cố đã gặp thật trong quá trình triển khai và một số sự cố dễ gặp khi làm lại các bước trong chương này.</p>
+<p>[[incidents]] liệt kê các sự cố đã gặp thật trong quá trình triển khai và một số sự cố dễ gặp khi làm lại các bước trong chương này.</p>
 <table>
-<caption>Sự cố khi triển khai và cách xử lý</caption>
+<caption data-ref="incidents">Sự cố khi triển khai và cách xử lý</caption>
 <tr><th style="width:30%">Dấu hiệu</th><th style="width:34%">Nguyên nhân</th><th>Cách xử lý</th></tr>
 <tr><td>Job docker đỏ ở smoke test demo sau 0 s</td><td><code>docker-proxy</code> reset kết nối khi Streamlit chưa lắng nghe</td><td><code>curl --retry 45 --retry-all-errors --retry-delay 2</code> (commit <code>88d3a2d</code>)</td></tr>
 <tr><td>Docker Desktop cài lỗi, DISM trả mã 14098</td><td>Component store của Windows hỏng; ổ C: gần đầy</td><td>Build và chạy image trên runner CI; cục bộ chạy bằng uvicorn và Streamlit</td></tr>
@@ -344,17 +344,17 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <tr><td>Container API ở trạng thái <code>(health: starting)</code> sau khi chạy</td><td>Mô hình đang nạp; HEALTHCHECK có <code>start-period</code> 90 s</td><td>Chờ đến khi trạng thái là <code>(healthy)</code> rồi mới gửi request</td></tr>
 </table>
 
-<h2>Rủi ro còn lại và hướng khắc phục</h2>
+<h2 data-ref="sec-risks4">Rủi ro còn lại và hướng khắc phục</h2>
 <table>
 <caption>Rủi ro còn lại sau triển khai</caption>
 <tr><th style="width:28%">Rủi ro</th><th>Hậu quả</th><th style="width:34%">Hướng khắc phục</th></tr>
 <tr><td>Tấn công đối kháng (ATK-01, ATK-02)</td><td>Nhiễu 0,03 độ lệch chuẩn trên 3 băng RGB làm accuracy còn 12,3%, mà status vẫn OK</td><td>Huấn luyện đối kháng với PGD; hiệu chỉnh confidence (temperature scaling); chỉ nhận ảnh từ nguồn tin cậy</td></tr>
-<tr><td>API không xác thực</td><td>Ai gọi được URL thì dùng được mô hình và CPU</td><td>API key hoặc OAuth ở reverse proxy (Mục 4.9)</td></tr>
+<tr><td>API không xác thực</td><td>Ai gọi được URL thì dùng được mô hình và CPU</td><td>API key hoặc OAuth ở reverse proxy ([[sec-prod]])</td></tr>
 <tr><td>Giới hạn 503 chung cho mọi client</td><td>Một client flood chiếm hết chỗ</td><td>Rate limit theo client ở reverse proxy</td></tr>
 <tr><td><code>/docs</code>, <code>/openapi.json</code> mở</td><td>Lộ cấu trúc API</td><td><code>FastAPI(docs_url=None, redoc_url=None, openapi_url=None)</code> khi chạy thật</td></tr>
 <tr><td>Upload chunked không có <code>Content-Length</code></td><td>Body vẫn được lưu tạm xuống đĩa trước khi bị cắt ở 5 MB</td><td><code>client_max_body_size</code> ở reverse proxy</td></tr>
-<tr><td>Ảnh nền app chọn sai ngày</td><td>Ở ô 10112, "least cloudy date" là ảnh gần như đen (Hình 2.5)</td><td>Chọn ngày theo tỉ lệ pixel hợp lệ và độ sáng trong khoảng, thay cho trung vị thấp nhất</td></tr>
-<tr><td>Một fold, một mùa, một nước</td><td>Độ chính xác ở vùng hoặc năm khác chưa biết</td><td>Đánh giá trên dữ liệu mới; theo dõi tỉ lệ UNCERTAIN (Mục 4.8)</td></tr>
+<tr><td>Ảnh nền app chọn sai ngày</td><td>Ở ô 10112, "least cloudy date" là ảnh gần như đen ([[appdone]])</td><td>Chọn ngày theo tỉ lệ pixel hợp lệ và độ sáng trong khoảng, thay cho trung vị thấp nhất</td></tr>
+<tr><td>Một fold, một mùa, một nước</td><td>Độ chính xác ở vùng hoặc năm khác chưa biết</td><td>Đánh giá trên dữ liệu mới; theo dõi tỉ lệ UNCERTAIN ([[sec-monitor]])</td></tr>
 <tr><td>Chỉ có image <code>linux/amd64</code></td><td>Máy ARM (Apple Silicon, Raspberry Pi) phải giả lập, chậm</td><td>Build thêm <code>linux/arm64</code> bằng Buildx</td></tr>
 <tr><td>Giấy phép khi phân phối lại</td><td>Image chứa weights DINOv3 (DINOv3 License) và dữ liệu dẫn xuất từ PASTIS (CC BY 4.0)</td><td>Kèm file license trong image, ghi nguồn trong app và model card (đã làm); rà soát lại điều khoản DINOv3 trước khi dùng thương mại</td></tr>
 </table>

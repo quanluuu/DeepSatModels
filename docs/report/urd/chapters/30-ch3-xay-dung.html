@@ -105,11 +105,11 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <h3>Run T9: khởi tạo ấm, 30 epoch</h3>
 <figure>
 <img src="img/ch3-learning-curves.png" style="width:100%">
-<figcaption>Đường học của run T9: loss huấn luyện và eval (trái), mIoU và OA trên tập eval (phải)</figcaption>
+<figcaption data-ref="curves">Đường học của run T9: loss huấn luyện và eval (trái), mIoU và OA trên tập eval (phải)</figcaption>
 </figure>
-<p>Run T9 chạy 10,1 giờ trên một T4, gồm 22.740 bước huấn luyện và 11 lần đánh giá trên fold 4, mỗi lần khoảng 4,6 phút (Hình 3.1). Bảng 3.6 liệt kê toàn bộ 11 lần đánh giá.</p>
+<p>Run T9 chạy 10,1 giờ trên một T4, gồm 22.740 bước huấn luyện và 11 lần đánh giá trên fold 4, mỗi lần khoảng 4,6 phút ([[curves]]). [[evaltable]] liệt kê toàn bộ 11 lần đánh giá.</p>
 <table>
-<caption>Kết quả 11 lần đánh giá trên tập eval (fold 4) của run T9</caption>
+<caption data-ref="evaltable">Kết quả 11 lần đánh giá trên tập eval (fold 4) của run T9</caption>
 <tr><th>Bước</th><th>Epoch</th><th>Loss eval</th><th>mIoU</th><th>OA</th><th>IoU micro</th><th>Acc macro</th><th>Giờ</th></tr>
 <tr><td>2.000</td><td>2,6</td><td>0,622</td><td>45,97%</td><td>78,23%</td><td>64,24%</td><td>56,42%</td><td>0,95</td></tr>
 <tr><td>4.000</td><td>5,3</td><td>0,577</td><td>50,73%</td><td>79,51%</td><td>65,99%</td><td>62,45%</td><td>1,83</td></tr>
@@ -125,7 +125,7 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 </table>
 <p>Ba quan sát từ log:</p>
 <ul>
-<li><b>Epoch 1 không học.</b> Loss huấn luyện đứng ở 3,00-3,02 trong 750 bước đầu, gần ln 19 ≈ 2,94, tức mô hình đoán đều 19 lớp. Nguyên nhân là lịch học chỉ cập nhật cuối mỗi epoch (Mục 2.3.5), nên epoch 1 chạy với learning rate 1e-8. Từ epoch 2, loss giảm ngay xuống 0,94 ở bước 1.000.</li>
+<li><b>Epoch 1 không học.</b> Loss huấn luyện đứng ở 3,00-3,02 trong 750 bước đầu, gần ln 19 ≈ 2,94, tức mô hình đoán đều 19 lớp. Nguyên nhân là lịch học chỉ cập nhật cuối mỗi epoch ([[sec-schedule]]), nên epoch 1 chạy với learning rate 1e-8. Từ epoch 2, loss giảm ngay xuống 0,94 ở bước 1.000.</li>
 <li><b>Overfit sau khoảng epoch 5.</b> Loss eval thấp nhất ở bước 4.000 (0,577) rồi tăng đều lên 0,965 ở bước 22.000, trong khi loss huấn luyện tiếp tục giảm xuống 0,16. mIoU eval vẫn tăng nhẹ đến bước 14.000 rồi đi ngang. Cấu hình không có weight decay, không dropout và không tăng cường dữ liệu.</li>
 <li><b>Chọn mô hình theo mIoU, không theo loss.</b> <code>best.pth</code> là checkpoint ở bước 14.000 (epoch 18,5) với mIoU eval 54,84%. Nếu chọn theo loss eval, checkpoint sẽ là bước 4.000 với mIoU thấp hơn 4,1 điểm.</li>
 </ul>
@@ -158,11 +158,11 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <h3>IoU theo lớp</h3>
 <figure>
 <img src="img/ch3-iou-per-class.png" style="width:90%">
-<figcaption>IoU của 19 lớp trên 300 cửa sổ fold 5, màu theo bảng màu của app</figcaption>
+<figcaption data-ref="iou">IoU của 19 lớp trên 300 cửa sổ fold 5, màu theo bảng màu của app</figcaption>
 </figure>
-<p>Hình 3.2 chia các lớp thành ba nhóm:</p>
+<p>[[iou]] chia các lớp thành ba nhóm:</p>
 <ul>
-<li><b>Tốt (IoU ≥ 75%):</b> cải dầu mùa đông 88,3%, củ cải đường 85,7%, đậu tương 81,2%, ngô 78,3%, lúa mì mùa đông 77,9%, lúa mạch mùa đông 75,4%. Đây là các loại cây có đường NDVI đặc trưng rõ ở Hình 1.4 và trồng trên thửa lớn.</li>
+<li><b>Tốt (IoU ≥ 75%):</b> cải dầu mùa đông 88,3%, củ cải đường 85,7%, đậu tương 81,2%, ngô 78,3%, lúa mì mùa đông 77,9%, lúa mạch mùa đông 75,4%. Đây là các loại cây có đường NDVI đặc trưng rõ ở [[ndvi]] và trồng trên thửa lớn.</li>
 <li><b>Trung bình (40-75%):</b> nền, lúa mì cứng, đồng cỏ, hướng dương, khoai tây, nho.</li>
 <li><b>Kém (dưới 35%):</b> lúa mạch xuân 23,0%, cây họ đậu làm thức ăn 20,9%, ngũ cốc hỗn hợp 11,5%, cao lương 3,8%, cùng lúa mì lai, rau hoa quả và vườn cây ăn quả.</li>
 </ul>
@@ -171,9 +171,9 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <h3>Ma trận nhầm lẫn</h3>
 <figure>
 <img src="img/ch3-confusion.png" style="width:85%">
-<figcaption>Ma trận nhầm lẫn chuẩn hóa theo hàng (% pixel của lớp thật), chỉ ghi ô từ 5% trở lên</figcaption>
+<figcaption data-ref="confusion">Ma trận nhầm lẫn chuẩn hóa theo hàng (% pixel của lớp thật), chỉ ghi ô từ 5% trở lên</figcaption>
 </figure>
-<p>Các nhầm lẫn lớn nhất ở Hình 3.3 đều có lý do nông học:</p>
+<p>Các nhầm lẫn lớn nhất ở [[confusion]] đều có lý do nông học:</p>
 <table>
 <caption>Các cặp nhầm lẫn lớn nhất trên 300 cửa sổ</caption>
 <tr><th style="width:30%">Lớp thật</th><th style="width:28%">Bị dự đoán thành</th><th>Giải thích</th></tr>
@@ -187,13 +187,13 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 </table>
 <p>Nhầm với nền là lỗi phổ biến nhất: 9 trong 18 loại cây có trên 19% pixel bị dự đoán là nền. Phần lớn lỗi nằm ở biên thửa, nơi patch 4 × 4 pixel của <code>TSViT_DINOv3</code> thô hơn patch 2 × 2 của TSViT gốc.</p>
 
-<h3>Confidence và độ tin cậy của trạng thái</h3>
+<h3 data-ref="sec-conf">Confidence và độ tin cậy của trạng thái</h3>
 <figure>
 <img src="img/ch3-confidence.png" style="width:95%">
-<figcaption>Accuracy theo confidence của từng cửa sổ trong 300 cửa sổ fold 5, với ngưỡng 0,80 của API</figcaption>
+<figcaption data-ref="confidence">Accuracy theo confidence của từng cửa sổ trong 300 cửa sổ fold 5, với ngưỡng 0,80 của API</figcaption>
 </figure>
-<p>Hình 3.4 trả lời câu hỏi: trạng thái OK và UNCERTAIN của API có ý nghĩa không? Với ngưỡng 0,80, 57 trong 300 cửa sổ (19%) nhận UNCERTAIN. Accuracy trung bình của nhóm này là 64,3%, so với 82,3% của 243 cửa sổ OK. Hệ số tương quan giữa confidence và accuracy là 0,51. Ngưỡng vì vậy có ích: nó đưa phần lớn cửa sổ yếu sang để người dùng kiểm tra.</p>
-<p>Tuy nhiên ngưỡng không phải bảo đảm. 18 cửa sổ có trạng thái OK mà accuracy dưới 50%. Confidence là softmax của một mô hình chưa hiệu chỉnh, và Mục 3.8 cho thấy kẻ tấn công còn có thể giữ confidence cao trong khi làm sai gần hết bản đồ. Model card ghi rõ hạn chế này.</p>
+<p>[[confidence]] trả lời câu hỏi: trạng thái OK và UNCERTAIN của API có ý nghĩa không? Với ngưỡng 0,80, 57 trong 300 cửa sổ (19%) nhận UNCERTAIN. Accuracy trung bình của nhóm này là 64,3%, so với 82,3% của 243 cửa sổ OK. Hệ số tương quan giữa confidence và accuracy là 0,51. Ngưỡng vì vậy có ích: nó đưa phần lớn cửa sổ yếu sang để người dùng kiểm tra.</p>
+<p>Tuy nhiên ngưỡng không phải bảo đảm. 18 cửa sổ có trạng thái OK mà accuracy dưới 50%. Confidence là softmax của một mô hình chưa hiệu chỉnh, và mục [[sec-attacks:n]] cho thấy kẻ tấn công còn có thể giữ confidence cao trong khi làm sai gần hết bản đồ. Model card ghi rõ hạn chế này.</p>
 
 <h2>Hiện thực API suy luận</h2>
 <h3>Predictor</h3>
@@ -211,7 +211,7 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <p>Phép biến đổi của PASTIS cần nhãn, nên predictor truyền một bản đồ nhãn toàn 0; nhãn này không dùng đến khi suy luận. Khi khởi động, <code>from_env</code> dựng DINOv3 từ mã nguồn cục bộ với <code>pretrained=False</code> rồi nạp checkpoint với <code>strict=True</code>. Bộ nhớ đỉnh khi suy luận một cửa sổ trên CPU là 889 MB (model card).</p>
 
 <h3>Kiểm tra đầu vào</h3>
-<p>Hàm <code>read_window</code> hiện thực toàn bộ luật ở Bảng 2.9 theo thứ tự rẻ trước, đắt sau. Đoạn chặn decompression bomb đọc kích thước khai báo trong thư mục zip, trước khi giải nén:</p>
+<p>Hàm <code>read_window</code> hiện thực toàn bộ luật ở [[inputrules]] theo thứ tự rẻ trước, đắt sau. Đoạn chặn decompression bomb đọc kích thước khai báo trong thư mục zip, trước khi giải nén:</p>
 <pre class="code" data-lang="python">d = np.load(io.BytesIO(raw), allow_pickle=False)   # never unpickle uploads
 ...
 with d:
@@ -237,10 +237,10 @@ with d:
 
 <h3>Lõi demo và giao diện</h3>
 <p><code>app/demo_core.py</code> chỉ dùng numpy, nên test được trên CI mà không cần Streamlit hay bản đồ. Các hàm chính: <code>stitch</code> ghép 25 cửa sổ, <code>clip_roi</code> cắt vùng chọn theo biên ô, <code>area_table</code> đếm pixel theo lớp và đổi sang ha, <code>to_lonlat</code> và <code>roi_from_lonlat</code> đổi giữa pixel và tọa độ bản đồ bằng ma trận affine, <code>warp</code> chiếu bản đồ lớp lên khung bản đồ. Self-check <code>python -m app.demo_core</code> kiểm: cửa sổ j nằm đúng vị trí hàng <code>j // 5</code>, cột <code>j % 5</code>; tổng diện tích các lớp (gồm nền) bằng diện tích vùng chọn; vùng chọn chạm biên không gây lỗi.</p>
-<p><code>app/crop_recognition_app.py</code> dựng giao diện ở Mục 2.5: hai cột, bản đồ folium với ảnh nền Esri, công cụ vẽ hình chữ nhật, và trạng thái trong <code>st.session_state</code>. Test <code>tests/test_app.py</code> dùng Streamlit AppTest để chạy app không cần trình duyệt, với bốn kịch bản: app hiển thị với dữ liệu demo thật; bấm Analyze thì xuất hiện "Result (prediction)"; thiếu file dữ liệu thì báo lỗi; dữ liệu thiếu tọa độ thì báo lỗi.</p>
+<p><code>app/crop_recognition_app.py</code> dựng giao diện ở mục [[sec-ui:n]]: hai cột, bản đồ folium với ảnh nền Esri, công cụ vẽ hình chữ nhật, và trạng thái trong <code>st.session_state</code>. Test <code>tests/test_app.py</code> dùng Streamlit AppTest để chạy app không cần trình duyệt, với bốn kịch bản: app hiển thị với dữ liệu demo thật; bấm Analyze thì xuất hiện "Result (prediction)"; thiếu file dữ liệu thì báo lỗi; dữ liệu thiếu tọa độ thì báo lỗi.</p>
 
 <h2>Kết quả kiểm thử</h2>
-<p>Mười test case ở Bảng 2.16 được chạy trên mã cuối cùng, sau khi đã sửa các lỗ hổng ở Mục 3.8. Kết quả đo ngày 14 và 15/11/2026; file bằng chứng nằm trong <code>docs/report/qa/</code>.</p>
+<p>Mười test case ở [[tcdesign]] được chạy trên mã cuối cùng, sau khi đã sửa các lỗ hổng ở mục [[sec-attacks:n]]. Kết quả đo ngày 14 và 15/11/2026; file bằng chứng nằm trong <code>docs/report/qa/</code>.</p>
 <table class="req">
 <caption>Kết quả 10 test case kiểm thử</caption>
 <tr><th style="width:9%">ID</th><th>Kiểm tra</th><th style="width:12%">Chạy ở</th><th style="width:36%">Kết quả thật</th><th style="width:9%"></th></tr>
@@ -258,7 +258,7 @@ with d:
 <p>Trên CI, bước "API contract and attack tests" chạy 40 test, gồm 23 test của TC-01..05 và 17 test của ATK-03..10, tất cả pass. TC-07 và TC-09 cho cùng confidence 0,9245 trên cùng một cửa sổ: mô hình trong container trên Linux và mô hình chạy trực tiếp trên Windows cho kết quả giống nhau.</p>
 <p>Một lỗi hồi quy đã được bắt nhờ bộ test. Sau khi thêm luật miền giá trị, TC-08 bắt đầu nhận 422: nhiễu ±1% biến giá trị no-data -10000 thành khoảng -10100, nằm ngoài miền. Lỗi nằm ở test chứ không ở API, vì dữ liệu thật không có -10100. Test được sửa để giữ nguyên giá trị no-data; kết quả TC-08 không đổi.</p>
 
-<h2>Kết quả tấn công</h2>
+<h2 data-ref="sec-attacks">Kết quả tấn công</h2>
 <h3>Tổng hợp trước và sau khi sửa</h3>
 <table class="req">
 <caption>Kết quả 10 test case tấn công, trước và sau khi sửa</caption>
@@ -279,9 +279,9 @@ with d:
 <h3>Tấn công đối kháng</h3>
 <figure>
 <img src="img/ch3-attacks.png" style="width:85%">
-<figcaption>Accuracy trên 20 cửa sổ fold 5 dưới tấn công, ε = 0,03 × độ lệch chuẩn của băng</figcaption>
+<figcaption data-ref="attacks">Accuracy trên 20 cửa sổ fold 5 dưới tấn công, ε = 0,03 × độ lệch chuẩn của băng</figcaption>
 </figure>
-<p>Tấn công đối kháng dùng gradient của loss theo đầu vào để tìm nhiễu làm mô hình sai nhiều nhất, với biên độ mỗi giá trị tối đa ε = 0,03 độ lệch chuẩn của băng. Nhiễu ngẫu nhiên cùng biên độ chỉ làm accuracy giảm từ 80,8% xuống 71,4%. FGSM (một bước) giảm xuống 57,1%, PGD (10 bước) xuống 12,3% (Hình 3.5). Đáng lo hơn, confidence vẫn cao: với PGD, 0/20 cửa sổ bị đánh dấu UNCERTAIN. Ngưỡng 0,80 không phát hiện được tấn công.</p>
+<p>Tấn công đối kháng dùng gradient của loss theo đầu vào để tìm nhiễu làm mô hình sai nhiều nhất, với biên độ mỗi giá trị tối đa ε = 0,03 độ lệch chuẩn của băng. Nhiễu ngẫu nhiên cùng biên độ chỉ làm accuracy giảm từ 80,8% xuống 71,4%. FGSM (một bước) giảm xuống 57,1%, PGD (10 bước) xuống 12,3% ([[attacks]]). Đáng lo hơn, confidence vẫn cao: với PGD, 0/20 cửa sổ bị đánh dấu UNCERTAIN. Ngưỡng 0,80 không phát hiện được tấn công.</p>
 <p>Để có gradient, test tạm thay <code>torch.no_grad</code> trong mô hình bằng một context rỗng qua <code>mock.patch</code>; mã mô hình không bị sửa. Gradient theo đầu vào chỉ khác 0 ở ba băng RGB, vì đó là các băng DINOv3 nhìn thấy; kẻ tấn công chỉ cần sửa ba băng. Cách sửa thật sự là huấn luyện đối kháng, nằm ngoài phạm vi đề tài. Hai test được giữ với <code>xfail(strict=True)</code>: nếu sau này mô hình trở nên bền vững, test sẽ chuyển đỏ để người viết gỡ đánh dấu.</p>
 
 <h3>Ví dụ một bản sửa: hàng đợi có giới hạn</h3>

@@ -20,8 +20,17 @@ PDF = HERE.parent / 'URD_DeepSatModels.pdf'
 CHROME = r'C:\Program Files\Google\Chrome\Application\chrome.exe'
 
 SECTION = re.compile(r'<section class="chapter" data-num="(\w+)">(.*?)</section>', re.S)
-HEAD = re.compile(r'<h([123])>(.*?)</h\1>', re.S)
-CAP = re.compile(r'<(figcaption|caption)>(.*?)</\1>', re.S)
+HEAD = re.compile(r'<h([123])( data-ref="([\w-]+)")?>(.*?)</h\1>', re.S)
+CAP = re.compile(r'<(figcaption|caption)( data-ref="([\w-]+)")?>(.*?)</\1>', re.S)
+REF = re.compile(r'\[\[([\w-]+)(:n)?\]\]')
+
+
+def resolve_refs(html_text, figs, tabs, toc=()):
+    """[[name]] -> "Bảng 1.4" / "Hình 2.3" / "Mục 2.3.5" for the caption or heading declared with
+    data-ref="name"; [[name:n]] -> the number alone ("2.3.5"); KeyError if undeclared"""
+    labels = {ref: label for _, _, ref, label in figs + tabs if ref}
+    labels |= {e[3][0]: e[3][1] for e in toc if len(e) == 4}
+    return REF.sub(lambda m: labels[m.group(1)].split(' ', 1)[1] if m.group(2) else labels[m.group(1)], html_text)
 CODE = re.compile(r'<pre class="code" data-lang="(\w+)">(.*?)</pre>', re.S)
 
 
@@ -56,10 +65,10 @@ def chapter(num, body, toc, figs, tabs):
     counters = {'h2': 0, 'h3': 0, 'fig': 0, 'tab': 0}
     appendix = num.isalpha()
     m1 = HEAD.search(body)
-    key = slug(m1.group(2)) if m1 else 'x'
+    key = slug(m1.group(4)) if m1 else 'x'
 
     def head(m):
-        level, text = int(m.group(1)), m.group(2)
+        level, ref, text = int(m.group(1)), m.group(3), m.group(4)
         if num == '0':
             if level == 1:
                 toc.append((1, f'c-{key}', plain(text).upper()))
@@ -80,16 +89,16 @@ def chapter(num, body, toc, figs, tabs):
             counters['h3'] += 1
             n = f'{num}.{counters["h2"]}.{counters["h3"]}'
         hid = 'h' + n.replace('.', '-')
-        toc.append((level, hid, f'{n}. {plain(text)}'))
+        toc.append((level, hid, f'{n}. {plain(text)}') + (((ref, f'Mục {n}'),) if ref else ()))
         return f'<h{level} id="{hid}">{n}. {text}</h{level}>'
 
     def cap(m):
-        tag, text = m.groups()
+        tag, ref, text = m.group(1), m.group(3), m.group(4)
         key, word, lst = ('fig', 'Hình', figs) if tag == 'figcaption' else ('tab', 'Bảng', tabs)
         counters[key] += 1
         cid = f'{key}{num}-{counters[key]}'
         label = f'{word} {num}.{counters[key]}'
-        lst.append((cid, f'{label}: {plain(text)}'))
+        lst.append((cid, f'{label}: {plain(text)}', ref, label))
         return f'<{tag} id="{cid}">{label}: {text}</{tag}>'
 
     body = HEAD.sub(head, body)
@@ -101,7 +110,7 @@ def chapter(num, body, toc, figs, tabs):
 
 def toc_list(title, items, cls):
     rows = ''.join(f'<li class="{cls}{lvl}"><a href="#{hid}">{html.escape(t)}</a></li>'
-                   for lvl, hid, t in items)
+                   for lvl, hid, t, *_ in items)
     return f'<section class="front"><h2 class="fh">{title}</h2><ul class="toc">{rows}</ul></section>'
 
 
@@ -120,9 +129,10 @@ def build():
             (front if not body else body).append(CODE.sub(code_block, src))
     lists = toc_list('MỤC LỤC', toc, 't')
     if figs:
-        lists += toc_list('DANH MỤC HÌNH', [(0, i, t) for i, t in figs], 'f')
+        lists += toc_list('DANH MỤC HÌNH', [(0, i, t) for i, t, *_ in figs], 'f')
     if tabs:
-        lists += toc_list('DANH MỤC BẢNG', [(0, i, t) for i, t in tabs], 'f')
+        lists += toc_list('DANH MỤC BẢNG', [(0, i, t) for i, t, *_ in tabs], 'f')
+    body = [resolve_refs(b, figs, tabs, toc) for b in body]
     css = (HERE / 'style.css').read_text(encoding='utf-8') + HtmlFormatter(style='friendly').get_style_defs('pre.code')
     doc = f'''<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Báo cáo tổng kết URD - DeepSatModels</title>

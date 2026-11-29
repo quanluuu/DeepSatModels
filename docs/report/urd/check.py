@@ -84,6 +84,12 @@ def html_problems(html):
     return s.problems
 
 
+def page_opening(text):
+    """'CHƯƠNG n' or 'KẾT LUẬN' when the page opens one; pypdf may put the page number first"""
+    m = re.match(r'\s*(?:[\divxlc]+\s*\n)?\s*(CHƯƠNG \d|KẾT LUẬN)\b', text)
+    return m and m.group(1)
+
+
 def pdf_problems(path, min_pages=0, balance=0.4):
     from pypdf import PdfReader
     pages = PdfReader(path).pages
@@ -94,7 +100,7 @@ def pdf_problems(path, min_pages=0, balance=0.4):
         text = page.extract_text() or ''
         if len(re.sub(r'[\divxlc\s]', '', text)) < 15 and not page.images:
             problems.append(f'page {i} is blank')
-        if m := re.match(r'\s*CHƯƠNG (\d)\b', text):
+        if (m := re.fullmatch(r'CHƯƠNG (\d)', page_opening(text) or '')):
             starts.setdefault(int(m.group(1)), i)
         if m := PRIVATE.search(text):
             problems.append(f'page {i} private text: {m.group(0)!r}')
@@ -112,7 +118,7 @@ def pdf_problems(path, min_pages=0, balance=0.4):
 def _after_chapters(pages, starts):
     """First page after chapter 4 that opens the conclusion."""
     for i in range(max(starts.values()), len(pages)):
-        if re.match(r'\s*KẾT LUẬN', pages[i].extract_text() or ''):
+        if page_opening(pages[i].extract_text() or '') == 'KẾT LUẬN':
             return i + 1
     return None
 

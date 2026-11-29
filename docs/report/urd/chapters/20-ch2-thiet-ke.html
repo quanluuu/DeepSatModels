@@ -48,6 +48,39 @@
 </table>
 
 <h2 data-ref="sec-model">Thiết kế mô hình</h2>
+<h3>Cơ sở lý thuyết: attention và Vision Transformer</h3>
+<p>Transformer xử lý một dãy token, mỗi token là một vector <i>d</i> chiều. Khối cốt lõi là self-attention: mỗi token tạo ba vector truy vấn <i>q</i>, khóa <i>k</i> và giá trị <i>v</i> bằng ba phép chiếu tuyến tính, rồi lấy tổng có trọng số của các giá trị:</p>
+<p style="text-align:center;text-indent:0">Attention(<i>Q</i>, <i>K</i>, <i>V</i>) = softmax(<i>Q K</i><sup>T</sup> / √<i>d<sub>h</sub></i>) <i>V</i></p>
+<p>Trọng số giữa token <i>i</i> và token <i>j</i> càng lớn khi <i>q<sub>i</sub></i> và <i>k<sub>j</sub></i> càng giống nhau. Multi-head attention chạy <i>h</i> phép attention song song trên các không gian con <i>d<sub>h</sub></i> chiều rồi ghép lại. Mỗi khối transformer gồm attention và một mạng MLP hai lớp, mỗi phần có chuẩn hóa LayerNorm và kết nối tắt (residual). Chi phí của attention tăng theo bình phương số token, vì mỗi cặp token đều được so sánh.</p>
+<p>Vision Transformer (ViT) áp dụng transformer cho ảnh bằng cách cắt ảnh thành các patch không chồng nhau, chiếu mỗi patch thành một token, cộng nhúng vị trí, rồi đưa dãy token qua các khối transformer. ViT không có giả định cục bộ như tích chập, nên cần nhiều dữ liệu để học; đây là lý do các bộ mã hóa ViT đã học sẵn trên dữ liệu lớn rất có giá trị khi dữ liệu của bài toán ít.</p>
+
+<h3>Attention tách rời thời gian và không gian</h3>
+<p>Với một cửa sổ có T = 60 ngày và lưới 6 × 6 = 36 patch, attention trên toàn bộ 2.160 token cùng lúc cần so sánh khoảng 4,7 triệu cặp token mỗi lớp. TSViT tách làm hai giai đoạn. Giai đoạn thời gian: 36 dãy độc lập, mỗi dãy gồm 60 token ngày và 19 token lớp, tức 79 token. Giai đoạn không gian: với mỗi lớp, một dãy 36 token patch.</p>
+<table>
+<caption data-ref="attncost">Số cặp token trong một lớp attention cho một cửa sổ (T = 60, lưới 6 × 6, 19 lớp)</caption>
+<tr><th style="width:40%">Cách tổ chức</th><th>Số dãy × độ dài</th><th style="width:22%">Số cặp token</th></tr>
+<tr><td>Attention chung không gian - thời gian</td><td>1 × (2.160 + 19)</td><td>4.748.041</td></tr>
+<tr><td>Giai đoạn thời gian của TSViT</td><td>36 × 79</td><td>224.676</td></tr>
+<tr><td>Giai đoạn không gian của TSViT</td><td>19 × 36</td><td>24.624</td></tr>
+<tr><td>Tổng TSViT</td><td></td><td>249.300</td></tr>
+</table>
+<p>Cách tách rời rẻ hơn khoảng 19 lần ([[attncost]]). Cái giá là một patch không nhìn trực tiếp được patch khác ở ngày khác; thông tin đó chỉ đi qua token lớp. Với bài toán cây trồng, hạn chế này nhỏ vì một thửa ruộng giữ nguyên loại cây suốt mùa.</p>
+
+<h3>Bộ mã hóa DINOv3</h3>
+<p>DINOv3 (Meta AI) là họ mô hình ViT học tự giám sát: không cần nhãn, mô hình học bằng cách làm cho biểu diễn của các phiên bản biến đổi khác nhau của cùng một ảnh nhất quán với nhau, theo cơ chế thầy - trò (teacher - student) và chưng cất (self-distillation). Bộ weights dùng trong đề tài là ViT-S/16 học trên LVD-1689M, tập ảnh web khoảng 1,7 tỉ ảnh.</p>
+<table>
+<caption data-ref="dinospec">Cấu hình DINOv3 ViT-S/16 (đọc từ mô hình nạp bằng torch.hub)</caption>
+<tr><th style="width:40%">Thuộc tính</th><th>Giá trị</th></tr>
+<tr><td>Kích thước patch</td><td>16 × 16 pixel</td></tr>
+<tr><td>Số chiều token</td><td>384</td></tr>
+<tr><td>Số khối transformer</td><td>12</td></tr>
+<tr><td>Số head attention</td><td>6</td></tr>
+<tr><td>Token đặc biệt</td><td>1 token lớp và 4 token lưu trữ (register)</td></tr>
+<tr><td>Số tham số</td><td>21.601.152</td></tr>
+<tr><td>Token ra cho ảnh 96 × 96</td><td>36 token patch (lưới 6 × 6) + 5 token đặc biệt</td></tr>
+</table>
+<p>Đề tài chỉ dùng 36 token patch (<code>x_norm_patchtokens</code>), bỏ token lớp và token lưu trữ, vì TSViT cần một token cho mỗi vị trí patch. Ước lượng chi phí theo quy tắc khoảng 2 phép tính cho mỗi tham số trên mỗi token: một ảnh 96 × 96 cần khoảng 2 × 21,6 triệu × 41 ≈ 1,8 tỉ phép tính, và một cửa sổ 60 ngày cần khoảng 106 tỉ phép tính chỉ cho DINOv3. Phần TSViT nhỏ hơn nhiều (1,69 triệu tham số). Như vậy DINOv3 chiếm phần lớn thời gian suy luận trên CPU, và mọi cách tăng tốc trước hết phải nhắm vào nó.</p>
+
 <h3>Kiến trúc TSViT_DINOv3</h3>
 <figure>
 <img src="img/ch2-model.svg" style="width:100%">
@@ -55,7 +88,7 @@
 </figure>
 <p>TSViT gốc chia mỗi ảnh thành patch <code>p × p</code> và chiếu mỗi patch của cả 10 băng bằng một lớp tuyến tính học từ đầu. <code>TSViT_DINOv3</code> thay đúng lớp đó ([[model]]). Mỗi ảnh RGB trong chuỗi đi qua DINOv3 ViT-S/16 đóng băng, cho 36 token 384 chiều. Một lớp <code>Linear(384, 128)</code> chiếu token về số chiều của TSViT. Phần sau giữ nguyên: transformer thời gian xử lý từng vị trí patch theo chuỗi ngày, transformer không gian xử lý 36 patch, đầu MLP trả về logit cho từng pixel.</p>
 <table>
-<caption>Siêu tham số mô hình (configs/PASTIS24/TSViT_DINOv3_fold1.yaml)</caption>
+<caption data-ref="cfgmodel">Siêu tham số mô hình (configs/PASTIS24/TSViT_DINOv3_fold1.yaml)</caption>
 <tr><th style="width:30%">Tham số</th><th style="width:20%">Giá trị</th><th>Ý nghĩa</th></tr>
 <tr><td><code>img_res</code></td><td>24</td><td>Cạnh cửa sổ (pixel)</td></tr>
 <tr><td><code>max_seq_len</code></td><td>60</td><td>Số ngày tối đa</td></tr>
@@ -120,6 +153,41 @@
 <tr><td>Chọn mô hình</td><td>Đánh giá eval mỗi 2.000 bước; ghi đè <code>best.pth</code> khi mIoU eval tăng. Tập test chỉ dùng sau cùng qua <code>--test_only</code>.</td></tr>
 </table>
 <p>Một đặc điểm có sẵn từ kho mã gốc: script gọi <code>scheduler.step_update</code> một lần mỗi epoch, nên learning rate không đổi trong một epoch. Epoch 1 chạy ở 1e-8, loss đứng quanh ln 19 ≈ 2,94. Thiết kế giữ nguyên hành vi này để so sánh được với TSViT gốc, và ghi nó vào phần xử lý sự cố của README.</p>
+
+<h2 data-ref="sec-config">Đặc tả cấu hình</h2>
+<p>Mọi tham số của huấn luyện và suy luận nằm trong một file YAML, <code>configs/PASTIS24/TSViT_DINOv3_fold1.yaml</code>. Cùng một file được dùng trên Kaggle, trên máy cục bộ và trong image API, nên mô hình lúc phục vụ chắc chắn có cùng kiến trúc với lúc huấn luyện. File có bốn nhóm khóa.</p>
+<table>
+<caption data-ref="cfgdata">Nhóm khóa DATASETS</caption>
+<tr><th style="width:26%">Khóa</th><th style="width:22%">train / eval / test</th><th>Ý nghĩa</th></tr>
+<tr><td><code>dataset</code></td><td>PASTIS24_fold1</td><td>Tên bộ dữ liệu; đường dẫn thật ở <code>data/datasets.yaml</code></td></tr>
+<tr><td><code>batch_size</code></td><td>48 / 24 / 24</td><td>Batch huấn luyện chốt sau T8 (6,83 GiB trên T4)</td></tr>
+<tr><td><code>max_seq_len</code></td><td>60</td><td>Cắt hoặc đệm chuỗi về 60 ngày</td></tr>
+<tr><td><code>num_workers</code></td><td>4</td><td>Số tiến trình đọc dữ liệu</td></tr>
+<tr><td><code>label_map</code>, <code>extra_data</code></td><td>trống</td><td>Không gộp lớp, không thêm dữ liệu</td></tr>
+</table>
+<table>
+<caption data-ref="cfgsolver">Nhóm khóa SOLVER</caption>
+<tr><th style="width:30%">Khóa</th><th style="width:20%">Giá trị</th><th>Ý nghĩa</th></tr>
+<tr><td><code>num_epochs</code>, <code>num_warmup_epochs</code></td><td>30, 3</td><td>Vừa một phiên Kaggle 12 giờ</td></tr>
+<tr><td><code>loss_function</code></td><td>masked_cross_entropy</td><td>Bỏ pixel void</td></tr>
+<tr><td><code>class_weights</code></td><td>trống</td><td>Không trọng số lớp, để so sánh được với TSViT gốc</td></tr>
+<tr><td><code>lr_scheduler</code></td><td>cosine</td><td>Khởi động tuyến tính rồi giảm theo cosine</td></tr>
+<tr><td><code>lr_start</code>, <code>lr_base</code>, <code>lr_min</code></td><td>1e-8, 1e-3, 5e-6</td><td>Đầu, đỉnh và cuối lịch học</td></tr>
+<tr><td><code>num_cycles</code>, <code>reset_lr</code></td><td>1, True</td><td>Một chu kỳ cosine; đặt lại learning rate khi nạp checkpoint</td></tr>
+<tr><td><code>weight_decay</code></td><td>0</td><td>Không phạt độ lớn trọng số (nguyên nhân góp phần gây overfit, Chương 3)</td></tr>
+</table>
+<table>
+<caption data-ref="cfgckpt">Nhóm khóa CHECKPOINT</caption>
+<tr><th style="width:30%">Khóa</th><th style="width:26%">Giá trị</th><th>Ý nghĩa</th></tr>
+<tr><td><code>load_from_checkpoint</code></td><td>best.pth của TSViT gốc</td><td>Khởi tạo ấm; để trống thì khởi tạo ngẫu nhiên</td></tr>
+<tr><td><code>partial_restore</code></td><td>True</td><td>Chỉ nạp tham số có tên khớp</td></tr>
+<tr><td><code>restore_prefixes</code></td><td>3 tiền tố phần thời gian</td><td>Khóa mới của đề tài</td></tr>
+<tr><td><code>save_path</code></td><td>models/saved_models/...</td><td>Nơi ghi <code>best.pth</code> và log TensorBoard</td></tr>
+<tr><td><code>train_metrics_steps</code></td><td>250</td><td>In loss mỗi 250 bước</td></tr>
+<tr><td><code>eval_steps</code></td><td>2000</td><td>Đánh giá eval mỗi 2.000 bước</td></tr>
+<tr><td><code>save_steps</code></td><td>20.000.000.000</td><td>Thực chất tắt lưu định kỳ; chỉ lưu khi mIoU eval tăng</td></tr>
+</table>
+<p>Nhóm MODEL đã liệt kê ở [[cfgmodel]], cộng ba khóa mới của đề tài: <code>dinov3_repo</code> và <code>dinov3_weights</code> (đường dẫn mã và weights DINOv3), <code>rgb_idx</code> và <code>rgb_scale</code>. Các đường dẫn trong file chứa giữ chỗ dạng <code>/kaggle/input/&lt;dataset-...&gt;/</code>; notebook Kaggle thay chúng bằng đường dẫn thật, còn image API ghi đè bằng biến môi trường. Như vậy file trong Git không chứa đường dẫn của máy cá nhân nào.</p>
 
 <h2>Thiết kế API suy luận</h2>
 <h3 data-ref="sec-contract">Hợp đồng API</h3>
@@ -314,6 +382,157 @@ WORKDIR /srv
 </table>
 <p>Mỗi test tấn công được chạy hai lần: trước khi sửa, để ghi lại lỗ hổng thật, và sau khi sửa, để chứng minh bản sửa có tác dụng. Mọi bản sửa phải giữ TC-01..10 xanh. Kết quả trước và sau được trình bày ở Chương 3.</p>
 
+<h2 data-ref="sec-shapes">Dòng dữ liệu qua mô hình</h2>
+<p>Phần lớn lỗi khi ghép một bộ mã hóa có sẵn vào mô hình khác là lỗi về shape và thứ tự trục: phép <code>reshape</code> sai thứ tự vẫn chạy, chỉ cho kết quả vô nghĩa. Vì vậy thiết kế ghi rõ shape của tensor ở từng bước cho một request (B = 1). [[shapes]] lấy từ <code>api/predictor.py</code> và <code>models/TSViT/TSViT_dinov3.py</code> với cấu hình ở [[cfgmodel]]; các shape ở bước 6 và bước 13 được self-check của module khẳng định bằng <code>assert</code>.</p>
+<table class="req">
+<caption data-ref="shapes">Shape của tensor qua từng bước suy luận một cửa sổ</caption>
+<tr><th style="width:6%">#</th><th style="width:34%">Bước</th><th style="width:26%">Shape</th><th>Ghi chú</th></tr>
+<tr><td>1</td><td>File người dùng gửi</td><td><code>img (T, 10, 24, 24)</code>, <code>doy (T,)</code></td><td>Qua <code>read_window</code> ([[inputrules]])</td></tr>
+<tr><td>2</td><td>Biến đổi PASTIS (chuẩn hóa từng band, thêm kênh ngày, cắt hoặc đệm)</td><td><code>(1, 60, 24, 24, 11)</code></td><td>Kênh 11 là <code>doy / 365,0001</code>; đệm bằng 0 nếu T &lt; 60</td></tr>
+<tr><td>3</td><td>Đổi trục</td><td><code>(1, 60, 11, 24, 24)</code></td><td><code>permute(0, 1, 4, 2, 3)</code></td></tr>
+<tr><td>4</td><td>Mã hóa ngày: one-hot rồi tuyến tính</td><td><code>(60, 366)</code> → <code>(1, 60, 128)</code></td><td>Embedding vị trí thời gian</td></tr>
+<tr><td>5</td><td>Tách khung RGB (B4, B3, B2), đổi bức xạ</td><td><code>(60, 3, 24, 24)</code></td><td>Về phản xạ, chia 3000, cắt [0, 1], chuẩn hóa ImageNet</td></tr>
+<tr><td>6</td><td>Phóng to cho DINOv3</td><td><code>(60, 3, 96, 96)</code></td><td>Hệ số 16 / 4 = 4, nội suy song tuyến</td></tr>
+<tr><td>7</td><td>Token patch của DINOv3</td><td><code>(60, 36, 384)</code></td><td>Lưới 6 × 6; không tính gradient</td></tr>
+<tr><td>8</td><td>Chiếu xuống <code>dim</code>, xếp theo vị trí</td><td><code>(1, 36, 60, 128)</code></td><td><code>to_patch_embedding</code> là lớp học duy nhất ở phía không gian đầu vào</td></tr>
+<tr><td>9</td><td>Cộng embedding thời gian, ghép 19 token lớp</td><td><code>(36, 79, 128)</code></td><td>Mỗi vị trí patch là một chuỗi độc lập</td></tr>
+<tr><td>10</td><td>Transformer thời gian (4 khối), giữ 19 token lớp</td><td><code>(36, 19, 128)</code></td><td>60 token ngày bị bỏ sau bước này</td></tr>
+<tr><td>11</td><td>Đổi trục, cộng embedding vị trí không gian</td><td><code>(19, 36, 128)</code></td><td>Mỗi lớp là một chuỗi 36 token</td></tr>
+<tr><td>12</td><td>Transformer không gian (4 khối), đầu MLP</td><td><code>(684, 16)</code></td><td>684 = 19 × 36; 16 = 4 × 4 pixel của một patch</td></tr>
+<tr><td>13</td><td>Ghép patch về ảnh</td><td><code>(1, 19, 24, 24)</code></td><td>Logit cho mỗi lớp, mỗi pixel</td></tr>
+<tr><td>14</td><td>Softmax, lấy lớp lớn nhất</td><td><code>pred (24, 24)</code>, <code>confidence</code> vô hướng</td><td>Trung bình xác suất lớn nhất trên 576 pixel</td></tr>
+</table>
+<p>Ba điểm trong bảng là quyết định thiết kế có hệ quả. Thứ nhất, ở bước 2 chuỗi ngắn hơn 60 ngày được đệm bằng khung 0 và các khung đệm không bị che (mask) trong attention; đây là hành vi kế thừa từ TSViT gốc, giữ nguyên để mô hình nhận đầu vào giống lúc huấn luyện. Thứ hai, ở bước 10 mô hình chỉ giữ 19 token lớp; thông tin của 60 ngày phải đi qua 19 token này, nên số lớp là “độ rộng” của nút thắt thời gian. Thứ ba, ở bước 12 mỗi token dự đoán 16 pixel của patch mình, nên chi tiết nhỏ hơn 4 × 4 pixel (40 m) chỉ có thể tái tạo nhờ lớp tuyến tính cuối, từ một vector 128 chiều cho cả patch.</p>
+
+<h2 data-ref="sec-errors">Thiết kế xử lý lỗi</h2>
+<p>Mỗi lỗi có thể xảy ra được xếp vào đúng một trong ba nhóm, và mỗi nhóm có một cách trả lời cố định. Lỗi của người gọi (file sai, quá cỡ) trả mã 4xx với thông điệp nói rõ điều cần sửa. Quá tải trả 503 kèm thời gian nên thử lại. Lỗi phía mô hình (quá giờ, ngoại lệ) không làm request thất bại mà trả 200 với trạng thái FALLBACK, vì người dùng cuối vẫn cần một hướng đi tiếp. [[errors]] liệt kê các trường hợp và thông điệp thật trong <code>api/main.py</code>.</p>
+<table>
+<caption data-ref="errors">Các trường hợp lỗi, mã trả về và thông điệp</caption>
+<tr><th style="width:24%">Trường hợp</th><th style="width:13%">Mã, trạng thái</th><th style="width:35%">Thông điệp (<code>detail</code> hoặc <code>message</code>)</th><th>Client nên làm gì</th></tr>
+<tr><td>Content-Length quá 5 MB cộng 64 KB</td><td>413</td><td><code>request larger than 5 MB</code></td><td>Cắt bớt số ngày, nén file</td></tr>
+<tr><td>Không phải npz</td><td>422</td><td><code>not a valid .npz file</code></td><td>Lưu bằng <code>np.savez</code></td></tr>
+<tr><td>Mảng giải nén quá lớn</td><td>422</td><td><code>array too large for one window</code></td><td>Kiểm tra shape trước khi lưu</td></tr>
+<tr><td>Thiếu mảng</td><td>422</td><td><code>missing array(s): doy</code></td><td>Lưu đủ <code>img</code> và <code>doy</code></td></tr>
+<tr><td>Object array</td><td>422</td><td><code>object arrays are not accepted</code></td><td>Dùng mảng số</td></tr>
+<tr><td>Sai shape, sai T</td><td>422</td><td><code>img must have shape (T, 10, 24, 24), got …</code></td><td>Đổi trục về (T, C, H, W)</td></tr>
+<tr><td><code>doy</code> ngoài miền, giảm, lặp quá 2</td><td>422</td><td><code>doy must be in date order</code> và tương tự</td><td>Sắp xếp theo ngày</td></tr>
+<tr><td>NaN, Inf, ngoài miền, hằng</td><td>422</td><td><code>img contains NaN or Inf</code> và tương tự</td><td>Thay no-data bằng -10000</td></tr>
+<tr><td>Đã có 5 suy luận đang chờ</td><td>503 + <code>Retry-After</code></td><td><code>server busy, retry later</code></td><td>Chờ số giây ở header rồi gửi lại</td></tr>
+<tr><td>Suy luận quá <code>INFER_TIMEOUT_S</code></td><td>200 FALLBACK</td><td><code>Inference timed out after 10 s; use the precomputed demo or label the area manually.</code></td><td>Dùng demo tính sẵn hoặc gán nhãn tay</td></tr>
+<tr><td>Mô hình ném ngoại lệ</td><td>200 FALLBACK</td><td><code>Inference failed (RuntimeError); …</code></td><td>Như trên; báo người vận hành</td></tr>
+</table>
+<p>Thông điệp lỗi được viết bằng tiếng Anh, ngắn, và không bao giờ chứa stack trace hay đường dẫn trong container. Thông điệp của 422 chứa giá trị người gọi đã gửi (ví dụ shape nhận được) để họ sửa được ngay mà không cần đọc tài liệu. Thông điệp FALLBACK chỉ chứa tên lớp ngoại lệ, không chứa nội dung ngoại lệ, vì nội dung có thể lộ chi tiết cài đặt. Thứ tự kiểm tra cũng là một quyết định: <code>read_window</code> chạy trước khi xin chỗ trong hàng đợi, nên một file sai không bao giờ chiếm chỗ của request hợp lệ.</p>
+
+<h2 data-ref="sec-alternatives">Các phương án đã cân nhắc</h2>
+<p>Mỗi quyết định lớn ở chương này được chọn giữa ít nhất hai phương án. [[alternatives]] ghi lại phương án bị loại và lý do, để người tiếp tục dự án không phải đánh giá lại từ đầu.</p>
+<table>
+<caption data-ref="alternatives">Các phương án thiết kế đã cân nhắc</caption>
+<tr><th style="width:20%">Vấn đề</th><th style="width:26%">Phương án chọn</th><th style="width:26%">Phương án loại</th><th>Lý do loại</th></tr>
+<tr><td>Kích thước patch với DINOv3</td><td>4 × 4 (ảnh phóng lên 96 × 96, 36 token)</td><td>2 × 2 như TSViT gốc (ảnh 192 × 192, 144 token)</td><td>DINOv3 tốn khoảng 4 lần tính toán, attention không gian 16 lần; không vừa một phiên Kaggle 12 giờ</td></tr>
+<tr><td>Đầu vào DINOv3</td><td>3 băng RGB</td><td>Thêm lớp chiếu 10 băng → 3 kênh trước DINOv3</td><td>Lớp chiếu học từ đầu phá vỡ phân phối ảnh mà DINOv3 đã học; cần thí nghiệm riêng</td></tr>
+<tr><td>Huấn luyện DINOv3</td><td>Đóng băng</td><td>Fine-tune toàn bộ</td><td>21,6 triệu tham số thêm vào bộ nhớ gradient và optimizer trên T4; dễ overfit trên 36.375 cửa sổ</td></tr>
+<tr><td>Khởi tạo phần thời gian</td><td>Từ checkpoint TSViT gốc</td><td>Ngẫu nhiên</td><td>Tận dụng phần đã học cách đọc chuỗi mùa vụ; khởi tạo ngẫu nhiên để lại làm thí nghiệm đối chứng (T10)</td></tr>
+<tr><td>Hàng đợi API</td><td>ThreadPoolExecutor 1 worker trong tiến trình, giới hạn 5</td><td>Hàng đợi ngoài (Celery + Redis)</td><td>Thêm hai dịch vụ cho một bài toán một cửa sổ; nhân rộng bằng nhiều container đơn giản hơn</td></tr>
+<tr><td>Dạng file input</td><td><code>.npz</code>, <code>allow_pickle=False</code></td><td>Pickle của PASTIS; GeoTIFF</td><td>Pickle chạy được mã tùy ý; GeoTIFF không chứa chuỗi ngày và cần thư viện GDAL nặng</td></tr>
+<tr><td>Giao diện</td><td>Streamlit</td><td>React + FastAPI</td><td>Một ngôn ngữ (Python), ít mã; đủ cho demo nghiên cứu</td></tr>
+<tr><td>Dự đoán của app</td><td>Tính sẵn cho 25 ô</td><td>Gọi API trực tiếp</td><td>App chạy được trên máy yếu, không cần mô hình; tránh tải CPU khi nhiều người xem</td></tr>
+<tr><td>Lưu weights</td><td>GitHub Release + SHA-256</td><td>Git LFS; Hugging Face Hub</td><td>LFS có hạn mức băng thông miễn phí nhỏ; Release đủ dùng và CI tải bằng công cụ có sẵn</td></tr>
+<tr><td>Số image</td><td>Hai image (API, demo)</td><td>Một image chung</td><td>Image demo nhẹ hơn 3 lần, không cần torch; hai thành phần nâng cấp độc lập</td></tr>
+</table>
+
+<h2 data-ref="sec-adr">Nhật ký quyết định kiến trúc</h2>
+<p>Các quyết định có ảnh hưởng lâu dài được ghi theo khuôn ADR (Architecture Decision Record): bối cảnh, quyết định, hệ quả. Mỗi ADR gắn với commit hoặc SPEC nơi quyết định được chốt.</p>
+<table>
+<caption data-ref="adr1">ADR-01: Mô hình mới nằm trong file riêng</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>Lớp <code>TSViT</code> gốc được dùng bởi nhiều config và checkpoint đã công bố.</td></tr>
+<tr><td>Quyết định</td><td>Viết <code>TSViT_DINOv3</code> trong <code>models/TSViT/TSViT_dinov3.py</code>, chỉ import <code>Transformer</code> từ mã gốc.</td></tr>
+<tr><td>Hệ quả</td><td>Checkpoint cũ vẫn nạp được; có một ít mã lặp lại giữa hai lớp (phần forward sau nhúng patch).</td></tr>
+</table>
+<table>
+<caption data-ref="adr2">ADR-02: Backbone được tiêm từ ngoài</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>Weights DINOv3 nặng và cần đăng ký để tải; test cần chạy trên CI không GPU.</td></tr>
+<tr><td>Quyết định</td><td><code>__init__(model_config, backbone=None)</code>: <code>None</code> thì nạp qua <code>torch.hub</code>, có giá trị thì dùng giá trị đó.</td></tr>
+<tr><td>Hệ quả</td><td>Self-check chạy với backbone giả trong vài giây; API dựng backbone với <code>pretrained=False</code> rồi nạp từ checkpoint.</td></tr>
+</table>
+<table>
+<caption data-ref="adr3">ADR-03: Ba trạng thái kết quả</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>Mô hình có thể sai, chậm hoặc lỗi; client cần biết khi nào không nên tin kết quả.</td></tr>
+<tr><td>Quyết định</td><td><code>status</code> OK / UNCERTAIN / FALLBACK; lỗi mô hình trả 200 FALLBACK thay vì 500.</td></tr>
+<tr><td>Hệ quả</td><td>Client xử lý một trường duy nhất; ngưỡng 0,80 lấy theo tài liệu môn học, chưa tối ưu trên tập eval (rủi ro ghi trong model card).</td></tr>
+</table>
+<table>
+<caption data-ref="adr4">ADR-04: Không bao giờ unpickle dữ liệu người dùng</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>PASTIS24 lưu bằng pickle; unpickle file từ người lạ cho phép chạy mã tùy ý.</td></tr>
+<tr><td>Quyết định</td><td>API chỉ nhận <code>.npz</code> và đọc với <code>allow_pickle=False</code>.</td></tr>
+<tr><td>Hệ quả</td><td>Client phải chuyển dữ liệu sang npz (<code>scripts/make_fixture.py</code> làm mẫu); ATK-06 an toàn từ phiên bản đầu.</td></tr>
+</table>
+<table>
+<caption data-ref="adr5">ADR-05: Luật kiểm tra input rút từ dữ liệu thật</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>Test tấn công cho thấy ảnh rác nhận OK với confidence 0,99.</td></tr>
+<tr><td>Quyết định</td><td>Miền giá trị và luật ngày đo trên 300 cửa sổ thật, rồi nới rộng có biên; không dùng luật "tăng ngặt" vì dữ liệu thật có ngày lặp.</td></tr>
+<tr><td>Hệ quả</td><td>0/300 cửa sổ thật bị chặn; dữ liệu từ nguồn khác có miền giá trị khác có thể bị chặn nhầm và cần nới luật.</td></tr>
+</table>
+<table>
+<caption data-ref="adr6">ADR-06: Từ chối sớm khi quá tải</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>Hàng đợi không giới hạn làm người đến sau chờ đến timeout rồi vẫn nhận FALLBACK.</td></tr>
+<tr><td>Quyết định</td><td>Tối đa 5 suy luận chưa xong; request thứ sáu nhận 503 kèm <code>Retry-After</code> ngay.</td></tr>
+<tr><td>Hệ quả</td><td>Client biết thử lại sau bao lâu; giới hạn chung cho mọi client, nên cần rate limit theo client ở tầng proxy khi mở cho Internet.</td></tr>
+</table>
+<table>
+<caption data-ref="adr7">ADR-07: Weights ngoài Git, có checksum</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td><code>best.pth</code> 89 MB; image phải chứa đúng weights đã đánh giá.</td></tr>
+<tr><td>Quyết định</td><td>Lưu ở GitHub Release <code>weights-v1</code>; chỉ <code>weights/SHA256SUMS</code> nằm trong Git; CI kiểm checksum trước khi build.</td></tr>
+<tr><td>Hệ quả</td><td>Repo nhẹ; đổi weights là một thay đổi có thể review được (file checksum đổi trong commit).</td></tr>
+</table>
+<table>
+<caption data-ref="adr8">ADR-08: Không push image từ pull request</caption>
+<tr><th style="width:18%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Bối cảnh</td><td>PR có thể chứa mã chưa được duyệt; secret Docker Hub không nên lộ cho mã đó.</td></tr>
+<tr><td>Quyết định</td><td>PR chạy đủ build và smoke test nhưng bỏ qua đăng nhập và push; chỉ sự kiện push mới phát hành.</td></tr>
+<tr><td>Hệ quả</td><td>Lỗi được bắt trước khi merge; Docker Hub chỉ chứa image từ <code>main</code> và tag.</td></tr>
+</table>
+
+<h2 data-ref="sec-interfaces">Danh mục giao diện module</h2>
+<p>Bảng dưới liệt kê các hàm và lớp công khai của mã mới, với chữ ký thật trong mã nguồn. Đây là hợp đồng giữa các module: test được viết trên các giao diện này, nên thay đổi bên trong không làm hỏng module khác.</p>
+<table>
+<caption data-ref="ifapi">Giao diện của api/</caption>
+<tr><th style="width:42%">Hàm / lớp</th><th>Hợp đồng</th></tr>
+<tr><td><code>status_of(confidence, threshold)</code></td><td>Trả OK khi confidence ≥ ngưỡng, ngược lại UNCERTAIN</td></tr>
+<tr><td><code>read_window(raw)</code></td><td>Byte của file npz → <code>(img, doy)</code> hợp lệ; <code>ValueError</code> với thông báo cho người dùng nếu sai</td></tr>
+<tr><td><code>create_app(predictor, threshold, timeout_s)</code></td><td>Ứng dụng FastAPI quanh một predictor bất kỳ có <code>predict</code>, <code>model_version</code>, <code>device</code>; thiếu predictor thì nạp mô hình thật</td></tr>
+<tr><td><code>Predictor.from_env()</code></td><td>Dựng mô hình từ biến môi trường</td></tr>
+<tr><td><code>Predictor.predict(img, doy)</code></td><td>Cửa sổ thô → bản đồ 24 × 24, confidence</td></tr>
+</table>
+<table>
+<caption data-ref="ifapp">Giao diện của app/demo_core.py</caption>
+<tr><th style="width:42%">Hàm</th><th>Hợp đồng</th></tr>
+<tr><td><code>stitch(windows)</code></td><td>25 cửa sổ theo thứ tự hàng trước cột → ảnh 120 × 120</td></tr>
+<tr><td><code>clip_roi(roi, shape)</code></td><td>Vùng <code>(x, y, w, h)</code> → <code>(x0, y0, x1, y1)</code> đã cắt theo biên ảnh</td></tr>
+<tr><td><code>area_table(pred, roi)</code></td><td>Các dòng (mã lớp, tên, ha) trong vùng, sắp giảm dần; tổng ha; ha của nền</td></tr>
+<tr><td><code>to_lonlat(geo, cols, rows)</code>, <code>to_pixel(geo, lon, lat)</code></td><td>Đổi giữa pixel và kinh độ, vĩ độ bằng ma trận affine 2 × 3</td></tr>
+<tr><td><code>outline(geo, roi)</code>, <code>geo_bounds(geo, size)</code></td><td>Góc của vùng và khung của ô, theo định dạng Leaflet</td></tr>
+<tr><td><code>roi_from_lonlat(geo, feature, size)</code></td><td>Hình chữ nhật vẽ trên bản đồ (GeoJSON) → vùng pixel</td></tr>
+<tr><td><code>warp(img, geo, roi, out)</code></td><td>Chiếu ảnh lên lưới kinh độ, vĩ độ để phủ lên bản đồ</td></tr>
+<tr><td><code>panels(rgb, pred, label, roi, scale)</code></td><td>Ba ảnh RGB, dự đoán, nhãn thật của vùng, phóng to</td></tr>
+<tr><td><code>clearest_date(img)</code>, <code>to_rgb_uint8(frame)</code></td><td>Chọn ngày cho ảnh nền; đổi reflectance thành ảnh hiển thị</td></tr>
+</table>
+<table>
+<caption data-ref="ifother">Giao diện của các script và tiện ích</caption>
+<tr><th style="width:46%">Hàm</th><th>Hợp đồng</th></tr>
+<tr><td><code>load_from_checkpoint(net, checkpoint, partial_restore, device, restore_prefixes)</code></td><td>Nạp checkpoint; với <code>restore_prefixes</code> chỉ nạp tham số có tiền tố cho trước</td></tr>
+<tr><td><code>precompute.complete_patches(paths)</code></td><td>Danh sách cửa sổ → các ô có đủ 25 cửa sổ</td></tr>
+<tr><td><code>precompute.border_jump(img)</code></td><td>Độ chênh lệch trung bình ở biên các cửa sổ của một ảnh đã ghép</td></tr>
+<tr><td><code>smoke_api.post_file(url, path, timeout)</code></td><td>Gửi một file multipart, trả (mã HTTP, JSON)</td></tr>
+<tr><td><code>smoke_api.wait_health(base, wait_s)</code></td><td>Chờ <code>/health</code> sẵn sàng trong thời gian cho phép</td></tr>
+</table>
+
 <h2>Truy vết từ yêu cầu đến thiết kế</h2>
 <table>
 <caption>Ma trận truy vết yêu cầu - thiết kế - kiểm chứng</caption>
@@ -333,5 +552,5 @@ WORKDIR /srv
 </table>
 
 <h2>Tiểu kết chương</h2>
-<p>Chương 2 đã thiết kế hệ thống thành ba vùng tách biệt: huấn luyện, phát hành và vận hành, nối nhau bằng checkpoint, dữ liệu demo và hai Docker image. Mô hình <code>TSViT_DINOv3</code> thay lớp nhúng patch của TSViT bằng DINOv3 đóng băng, với lưới token được căn khớp và chuyển đổi bức xạ rõ ràng. API có ba trạng thái kết quả, luật kiểm tra đầu vào rút từ dữ liệu thật, và hàng đợi có giới hạn. Giao diện, bản thiết kế Figma và báo cáo dùng chung bảng màu và token lấy từ mã nguồn. Mọi yêu cầu ở Chương 1 đều có thành phần thiết kế và cách kiểm chứng tương ứng. Chương 3 trình bày việc hiện thực và kết quả đo.</p>
+<p>Chương 2 đã thiết kế hệ thống thành ba vùng tách biệt: huấn luyện, phát hành và vận hành, nối nhau bằng checkpoint, dữ liệu demo và hai Docker image. Mô hình <code>TSViT_DINOv3</code> thay lớp nhúng patch của TSViT bằng DINOv3 đóng băng, với lưới token được căn khớp, chuyển đổi bức xạ rõ ràng và shape được đặc tả ở từng bước. API có ba trạng thái kết quả, ba nhóm lỗi với cách trả lời cố định, luật kiểm tra đầu vào rút từ dữ liệu thật, và hàng đợi có giới hạn. Giao diện, bản thiết kế Figma và báo cáo dùng chung bảng màu và token lấy từ mã nguồn. Mọi yêu cầu ở Chương 1 đều có thành phần thiết kế và cách kiểm chứng tương ứng. Chương 3 trình bày việc hiện thực và kết quả đo.</p>
 </section>

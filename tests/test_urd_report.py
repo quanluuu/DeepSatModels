@@ -58,6 +58,14 @@ def test_blank_page_and_min_pages(tmp_path):
     assert any('pages' in p for p in problems)
 
 
+def test_page_opening_skips_page_number():
+    # pypdf puts the page number (margin box) before the body text
+    assert check.page_opening('38\nCHƯƠNG 2\nTHIẾT KẾ') == 'CHƯƠNG 2'
+    assert check.page_opening('CHƯƠNG 1\nPHÂN TÍCH') == 'CHƯƠNG 1'
+    assert check.page_opening('120\nKẾT LUẬN\n...') == 'KẾT LUẬN'
+    assert check.page_opening('39\n2.1. Nguyên tắc thiết kế') is None
+
+
 bspec = importlib.util.spec_from_file_location('urd_build', Path(__file__).parents[1] / 'docs/report/urd/build.py')
 build = importlib.util.module_from_spec(bspec)
 bspec.loader.exec_module(build)

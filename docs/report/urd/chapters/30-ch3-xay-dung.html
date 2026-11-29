@@ -253,7 +253,7 @@ with d:
 <tr><td>TC-07</td><td>Tất định</td><td>Local</td><td>0 pixel khác; confidence 0,9245 cả hai lần</td><td class="ok">PASS</td></tr>
 <tr><td>TC-08</td><td>Nhiễu ±1%</td><td>Local</td><td>Trung bình 97,9% pixel giữ lớp; thấp nhất 84,2%</td><td class="ok">PASS</td></tr>
 <tr><td>TC-09</td><td>Container trên CI</td><td>CI</td><td>7/7 kiểm tra PASS; latency 523 ms</td><td class="ok">PASS</td></tr>
-<tr><td>TC-10</td><td>Tải k6, 5 người × 2 phút</td><td>Local</td><td>170 request; p50 2,37 s; p95 3,83 s; p99 4,34 s; lỗi 0%</td><td class="ok">PASS</td></tr>
+<tr><td>TC-10</td><td>Tải k6, 5 người × 2 phút</td><td>Local</td><td>170 request; p50 2,38 s; p95 3,84 s; p99 4,34 s; lỗi 0%</td><td class="ok">PASS</td></tr>
 </table>
 <p>Trên CI, bước "API contract and attack tests" chạy 40 test, gồm 23 test của TC-01..05 và 17 test của ATK-03..10, tất cả pass. TC-07 và TC-09 cho cùng confidence 0,9245 trên cùng một cửa sổ: mô hình trong container trên Linux và mô hình chạy trực tiếp trên Windows cho kết quả giống nhau.</p>
 <p>Một lỗi hồi quy đã được bắt nhờ bộ test. Sau khi thêm luật miền giá trị, TC-08 bắt đầu nhận 422: nhiễu ±1% biến giá trị no-data -10000 thành khoảng -10100, nằm ngoài miền. Lỗi nằm ở test chứ không ở API, vì dữ liệu thật không có -10100. Test được sửa để giữ nguyên giá trị no-data; kết quả TC-08 không đổi.</p>

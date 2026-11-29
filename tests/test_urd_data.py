@@ -44,3 +44,14 @@ def test_window_accuracy_ignores_void():
     pred = np.array([[0, 2], [5, 5]])
     assert load('eval_classes').window_accuracy(label, pred) == 0.5
     assert load('eval_classes').window_accuracy(np.full((2, 2), 19), pred) is None
+
+
+def test_deploy_summary():
+    runs = {'workflow_runs': [{'run_number': 3, 'event': 'pull_request', 'head_branch': 'ci-cd', 'conclusion': 'failure',
+                               'run_started_at': '2026-11-03T16:32:00Z', 'updated_at': '2026-11-03T16:37:12Z',
+                               'head_sha': '08bb277aaaa', 'display_title': 'ci: docker job'}]}
+    tags = {'results': [{'name': 'latest', 'full_size': 592830927, 'last_updated': '2026-11-14T04:51:58Z'}]}
+    out = load('deploy_snapshot').summarize(runs, {'deepsat-api': tags}, {'deepsat-api': {'pull_count': 212}})
+    assert out['runs'] == [{'n': 3, 'event': 'pull_request', 'branch': 'ci-cd', 'ok': False, 'start': '2026-11-03 16:32',
+                            'minutes': 5.2, 'sha': '08bb277', 'title': 'ci: docker job'}]
+    assert out['images']['deepsat-api'] == {'pulls': 212, 'tags': [['latest', 565.4, '2026-11-14']]}

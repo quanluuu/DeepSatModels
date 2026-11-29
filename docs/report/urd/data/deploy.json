@@ -1,0 +1,520 @@
+{
+ "runs": [
+  {
+   "n": 1,
+   "event": "pull_request",
+   "branch": "ci-cd",
+   "ok": true,
+   "start": "2026-11-03 16:17",
+   "minutes": 0.8,
+   "sha": "ae2caed",
+   "title": "Ci cd"
+  },
+  {
+   "n": 2,
+   "event": "push",
+   "branch": "main",
+   "ok": true,
+   "start": "2026-11-03 16:19",
+   "minutes": 0.6,
+   "sha": "d918b14",
+   "title": "Merge pull request #1 from quanluuu/ci-cd"
+  },
+  {
+   "n": 3,
+   "event": "pull_request",
+   "branch": "ci-cd",
+   "ok": false,
+   "start": "2026-11-03 16:32",
+   "minutes": 5.2,
+   "sha": "08bb277",
+   "title": "ci: docker job that builds, smoke-tests and pushes both images"
+  },
+  {
+   "n": 4,
+   "event": "pull_request",
+   "branch": "ci-cd",
+   "ok": true,
+   "start": "2026-11-03 16:40",
+   "minutes": 2.6,
+   "sha": "88d3a2d",
+   "title": "ci: docker job that builds, smoke-tests and pushes both images"
+  },
+  {
+   "n": 5,
+   "event": "push",
+   "branch": "main",
+   "ok": true,
+   "start": "2026-11-03 16:50",
+   "minutes": 5.5,
+   "sha": "c3467e8",
+   "title": "Merge pull request #2 from quanluuu/ci-cd"
+  },
+  {
+   "n": 6,
+   "event": "push",
+   "branch": "v1.0.0",
+   "ok": true,
+   "start": "2026-11-03 17:00",
+   "minutes": 2.7,
+   "sha": "c3467e8",
+   "title": "Merge pull request #2 from quanluuu/ci-cd"
+  },
+  {
+   "n": 7,
+   "event": "pull_request",
+   "branch": "report",
+   "ok": true,
+   "start": "2026-11-14 04:33",
+   "minutes": 4.8,
+   "sha": "00352e5",
+   "title": "Report"
+  },
+  {
+   "n": 8,
+   "event": "pull_request",
+   "branch": "report",
+   "ok": true,
+   "start": "2026-11-14 04:42",
+   "minutes": 2.0,
+   "sha": "ef73283",
+   "title": "Report"
+  },
+  {
+   "n": 9,
+   "event": "push",
+   "branch": "main",
+   "ok": true,
+   "start": "2026-11-14 04:47",
+   "minutes": 4.9,
+   "sha": "7a10f23",
+   "title": "Merge pull request #3 from quanluuu/report"
+  },
+  {
+   "n": 10,
+   "event": "pull_request",
+   "branch": "report",
+   "ok": true,
+   "start": "2026-11-15 13:03",
+   "minutes": 2.8,
+   "sha": "f8cda24",
+   "title": "Report"
+  },
+  {
+   "n": 11,
+   "event": "pull_request",
+   "branch": "report",
+   "ok": true,
+   "start": "2026-11-15 14:18",
+   "minutes": 2.7,
+   "sha": "b832356",
+   "title": "Report"
+  }
+ ],
+ "images": {
+  "deepsat-api": {
+   "pulls": 212,
+   "tags": [
+    [
+     "latest",
+     565.4,
+     "2026-11-14"
+    ],
+    [
+     "sha-7a10f23",
+     565.4,
+     "2026-11-14"
+    ],
+    [
+     "sha-c3467e8",
+     565.0,
+     "2026-11-03"
+    ],
+    [
+     "1.0.0",
+     565.0,
+     "2026-11-03"
+    ]
+   ]
+  },
+  "deepsat-demo": {
+   "pulls": 177,
+   "tags": [
+    [
+     "latest",
+     177.6,
+     "2026-11-14"
+    ],
+    [
+     "sha-7a10f23",
+     177.6,
+     "2026-11-14"
+    ],
+    [
+     "sha-c3467e8",
+     176.4,
+     "2026-11-03"
+    ],
+    [
+     "1.0.0",
+     176.4,
+     "2026-11-03"
+    ]
+   ]
+  }
+ },
+ "jobs": {
+  "3": [
+   {
+    "name": "test-api",
+    "ok": true,
+    "seconds": 12,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Set up Python",
+      "success",
+      6
+     ],
+     [
+      "Install dependencies",
+      "success",
+      6
+     ],
+     [
+      "API contract tests (AC-AI-01..07)",
+      "success",
+      0
+     ]
+    ]
+   },
+   {
+    "name": "lint",
+    "ok": true,
+    "seconds": 12,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Set up Python",
+      "success",
+      0
+     ],
+     [
+      "Install ruff",
+      "success",
+      6
+     ],
+     [
+      "Ruff",
+      "success",
+      0
+     ]
+    ]
+   },
+   {
+    "name": "test-demo",
+    "ok": true,
+    "seconds": 36,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Set up Python",
+      "success",
+      6
+     ],
+     [
+      "Install dependencies",
+      "success",
+      18
+     ],
+     [
+      "Unit + AppTest",
+      "success",
+      6
+     ]
+    ]
+   },
+   {
+    "name": "docker",
+    "ok": false,
+    "seconds": 270,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Download weights (Release weights-v1)",
+      "success",
+      0
+     ],
+     [
+      "Verify weights checksum",
+      "success",
+      0
+     ],
+     [
+      "Fetch DINOv3 code snapshot",
+      "success",
+      6
+     ],
+     [
+      "Set up Buildx",
+      "success",
+      6
+     ],
+     [
+      "Tags for the API image",
+      "success",
+      0
+     ],
+     [
+      "Tags for the demo image",
+      "success",
+      0
+     ],
+     [
+      "Build API image",
+      "success",
+      174
+     ],
+     [
+      "Build demo image",
+      "success",
+      54
+     ],
+     [
+      "Image sizes (API < 2.5 GB, demo < 600 MB)",
+      "success",
+      0
+     ],
+     [
+      "Model loads without network",
+      "success",
+      6
+     ],
+     [
+      "Smoke test API container (AC-AI-08)",
+      "success",
+      6
+     ],
+     [
+      "Smoke test demo container",
+      "failure",
+      0
+     ],
+     [
+      "Log in to Docker Hub",
+      "skipped",
+      0
+     ],
+     [
+      "Push API image",
+      "skipped",
+      0
+     ],
+     [
+      "Push demo image",
+      "skipped",
+      0
+     ]
+    ]
+   }
+  ],
+  "9": [
+   {
+    "name": "test-api",
+    "ok": true,
+    "seconds": 18,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Set up Python",
+      "success",
+      0
+     ],
+     [
+      "Install dependencies",
+      "success",
+      6
+     ],
+     [
+      "API contract tests (AC-AI-01..07)",
+      "success",
+      0
+     ]
+    ]
+   },
+   {
+    "name": "test-demo",
+    "ok": true,
+    "seconds": 30,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Set up Python",
+      "success",
+      0
+     ],
+     [
+      "Install dependencies",
+      "success",
+      18
+     ],
+     [
+      "Unit + AppTest",
+      "success",
+      0
+     ]
+    ]
+   },
+   {
+    "name": "lint",
+    "ok": true,
+    "seconds": 6,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Set up Python",
+      "success",
+      0
+     ],
+     [
+      "Install ruff",
+      "success",
+      0
+     ],
+     [
+      "Ruff",
+      "success",
+      0
+     ]
+    ]
+   },
+   {
+    "name": "docker",
+    "ok": true,
+    "seconds": 258,
+    "steps": [
+     [
+      "Checkout",
+      "success",
+      0
+     ],
+     [
+      "Download weights (Release weights-v1)",
+      "success",
+      0
+     ],
+     [
+      "Verify weights checksum",
+      "success",
+      0
+     ],
+     [
+      "Fetch DINOv3 code snapshot",
+      "success",
+      0
+     ],
+     [
+      "Set up Buildx",
+      "success",
+      6
+     ],
+     [
+      "Tags for the API image",
+      "success",
+      0
+     ],
+     [
+      "Tags for the demo image",
+      "success",
+      0
+     ],
+     [
+      "Build API image",
+      "success",
+      144
+     ],
+     [
+      "Build demo image",
+      "success",
+      54
+     ],
+     [
+      "Image sizes (API < 2.5 GB, demo < 600 MB)",
+      "success",
+      0
+     ],
+     [
+      "Model loads without network",
+      "success",
+      6
+     ],
+     [
+      "Smoke test API container (AC-AI-08)",
+      "success",
+      6
+     ],
+     [
+      "Smoke test demo container",
+      "success",
+      0
+     ],
+     [
+      "Log in to Docker Hub",
+      "success",
+      0
+     ],
+     [
+      "Push API image",
+      "success",
+      12
+     ],
+     [
+      "Push demo image",
+      "success",
+      6
+     ]
+    ]
+   }
+  ]
+ },
+ "release": {
+  "tag": "weights-v1",
+  "created": "2026-11-03",
+  "assets": [
+   [
+    "best.pth",
+    93309571,
+    6
+   ]
+  ]
+ },
+ "taken": "2026-11-29"
+}

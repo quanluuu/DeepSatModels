@@ -1,0 +1,364 @@
+<section class="chapter" data-num="4">
+<h1>Triển khai</h1>
+<p>Chương này trình bày cách hệ thống đến tay người dùng và chạy thật. Thứ tự đi theo con đường của một phiên bản: chuẩn bị hạ tầng phát hành, pipeline CI/CD chạy thật trên GitHub Actions, image trên Docker Hub, hướng dẫn cài đặt và vận hành, kiểm thử sau triển khai, hiệu năng dưới tải, giám sát, mô hình triển khai đề xuất cho môi trường thật, xử lý sự cố và rủi ro còn lại. Số liệu về pipeline và Docker Hub được lấy từ API công khai của GitHub và Docker Hub ngày 29/11/2026 bằng <code>docs/report/urd/deploy_snapshot.py</code>, lưu ở <code>data/deploy.json</code>.</p>
+
+<h2>Tổng quan triển khai</h2>
+<h3>Mục tiêu và môi trường đích</h3>
+<p>Mục tiêu triển khai là: bất kỳ ai có Docker đều chạy được API suy luận và app demo bằng một lệnh, không cần GPU, không cần dữ liệu PASTIS gốc, không cần đăng nhập Docker Hub. Mỗi phiên bản có thể truy vết từ image ngược về commit, về checkpoint và về số đo chất lượng.</p>
+<table>
+<caption>Môi trường đích của hai thành phần</caption>
+<tr><th style="width:24%">Thuộc tính</th><th>API suy luận</th><th>App demo</th></tr>
+<tr><td>Phần cứng</td><td>CPU x86-64; bộ nhớ đỉnh đo được khi suy luận một cửa sổ: 889 MB</td><td>CPU x86-64; bộ nhớ chưa đo</td></tr>
+<tr><td>Phần mềm</td><td colspan="2">Docker Engine hoặc Docker Desktop; image chỉ build cho <code>linux/amd64</code></td></tr>
+<tr><td>Mạng</td><td>Không cần Internet khi chạy</td><td>Trình duyệt cần Internet để tải ảnh nền Esri</td></tr>
+<tr><td>Cổng</td><td>8000</td><td>8501</td></tr>
+<tr><td>Người dùng</td><td>Phần mềm khác, qua HTTP</td><td>Người dùng cuối, qua trình duyệt</td></tr>
+</table>
+
+<h3>Các vật mang phát hành</h3>
+<table>
+<caption>Các vật mang được phát hành công khai</caption>
+<tr><th style="width:26%">Vật mang</th><th>Nơi lưu</th><th style="width:30%">Truy vết</th></tr>
+<tr><td>Mã nguồn</td><td>GitHub <code>quanluuu/DeepSatModels</code></td><td>Commit SHA</td></tr>
+<tr><td>Checkpoint <code>best.pth</code> (93.309.571 byte)</td><td>GitHub Release <code>weights-v1</code></td><td>SHA-256 <code>eef5b780…bf695</code> trong <code>weights/SHA256SUMS</code></td></tr>
+<tr><td>Image API</td><td>Docker Hub <code>quanluuu/deepsat-api</code></td><td>Tag <code>x.y.z</code>, <code>sha-xxxxxxx</code>; <code>model_version</code> trong response</td></tr>
+<tr><td>Image demo</td><td>Docker Hub <code>quanluuu/deepsat-demo</code></td><td>Tag như image API</td></tr>
+<tr><td>Dữ liệu demo</td><td>Trong Git: <code>app/data/demo_patches.npz</code> (0,87 MB)</td><td>Commit SHA</td></tr>
+</table>
+<p>Một phiên bản là một bộ ba nhất quán: commit, checkpoint và image. Tag <code>sha-xxxxxxx</code> của image chính là 7 ký tự đầu của commit đã build nó. Checkpoint được kiểm SHA-256 trong lúc build, nên image không thể chứa weights khác với file đã công bố.</p>
+
+<h2>Chuẩn bị hạ tầng phát hành</h2>
+<p>Các bước ở mục này chỉ làm một lần. Mỗi bước ghi rõ chạy ở đâu, thao tác gì và kết quả đúng ra sao, để người khác làm lại được.</p>
+<h3>Repository trên Docker Hub</h3>
+<table>
+<caption>Bước tạo repository trên Docker Hub</caption>
+<tr><th style="width:20%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Chạy ở</td><td>Trình duyệt, hub.docker.com, đăng nhập tài khoản <code>quanluuu</code></td></tr>
+<tr><td>Thao tác</td><td>Create repository → tên <code>deepsat-api</code>, visibility Public → Create. Lặp lại cho <code>deepsat-demo</code>.</td></tr>
+<tr><td>Kết quả đúng</td><td>Trang <code>hub.docker.com/r/quanluuu/deepsat-api</code> mở được khi chưa đăng nhập.</td></tr>
+</table>
+
+<h3>Access Token và GitHub secrets</h3>
+<table>
+<caption>Bước tạo Access Token và khai báo secret</caption>
+<tr><th style="width:20%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Chạy ở</td><td>Docker Hub → Account settings → Personal access tokens; sau đó GitHub → Settings → Secrets and variables → Actions</td></tr>
+<tr><td>Thao tác</td><td>Tạo token mô tả <code>github-actions-deepsat</code>, quyền Read &amp; Write. Tạo hai secret: <code>DOCKERHUB_USERNAME</code> = <code>quanluuu</code>, <code>DOCKERHUB_TOKEN</code> = token vừa tạo.</td></tr>
+<tr><td>Kết quả đúng</td><td>Token có tiền tố <code>dckr_pat</code>. Trang secrets liệt kê đúng hai tên; log Actions in <code>***</code> thay cho giá trị.</td></tr>
+<tr><td>Lưu ý an toàn</td><td>Dùng token thay mật khẩu tài khoản, để có thể thu hồi riêng. Không dán token vào chat, file trong repo hay ảnh chụp.</td></tr>
+</table>
+
+<h3>Phát hành weights qua GitHub Release</h3>
+<p><code>best.pth</code> nặng 89 MB, vượt mức khuyến nghị 50 MB cho một file trong Git, và là sản phẩm của huấn luyện chứ không phải mã nguồn. Vì vậy file được lưu làm asset của Release. <code>.gitignore</code> chặn <code>weights/*</code> và chỉ cho phép <code>weights/SHA256SUMS</code>.</p>
+<pre class="code" data-lang="bash"># máy cục bộ, thư mục gốc repo, một lần
+sha256sum best.pth &gt; weights/SHA256SUMS
+cat weights/SHA256SUMS
+# eef5b7807f4f8ef60972a5bddf2f4ca82f033652df030ca4868a43f6242bf695  best.pth
+git add weights/SHA256SUMS &amp;&amp; git commit -m "build: checksum of weights-v1"
+# GitHub -&gt; Releases -&gt; Draft a new release -&gt; tag weights-v1
+#        -&gt; đính kèm best.pth -&gt; Publish release
+</pre>
+<p>Release <code>weights-v1</code> được tạo ngày 03/11/2026 với đúng một asset <code>best.pth</code>. Đến ngày lấy số liệu, bộ đếm của GitHub ghi 6 lượt tải asset này.</p>
+
+<h2>Pipeline CI/CD chạy thật</h2>
+<h3>Lịch sử các lần chạy</h3>
+<figure>
+<img src="img/ch4-ci-runs.png" style="width:90%">
+<figcaption>Thời gian của 11 lần chạy workflow ci.yml (PR: pull request; đỏ: thất bại)</figcaption>
+</figure>
+<table>
+<caption>11 lần chạy workflow ci.yml trên GitHub Actions</caption>
+<tr><th>#</th><th>Sự kiện</th><th>Nhánh / tag</th><th>Commit</th><th>Bắt đầu (UTC)</th><th>Phút</th><th>Kết quả</th></tr>
+<tr><td>1</td><td>PR</td><td>ci-cd</td><td><code>ae2caed</code></td><td>03/11 16:17</td><td>0,8</td><td class="ok">xanh</td></tr>
+<tr><td>2</td><td>push</td><td>main</td><td><code>d918b14</code></td><td>03/11 16:19</td><td>0,6</td><td class="ok">xanh</td></tr>
+<tr><td>3</td><td>PR</td><td>ci-cd</td><td><code>08bb277</code></td><td>03/11 16:32</td><td>5,2</td><td class="bad">đỏ</td></tr>
+<tr><td>4</td><td>PR</td><td>ci-cd</td><td><code>88d3a2d</code></td><td>03/11 16:40</td><td>2,6</td><td class="ok">xanh</td></tr>
+<tr><td>5</td><td>push</td><td>main</td><td><code>c3467e8</code></td><td>03/11 16:50</td><td>5,5</td><td class="ok">xanh</td></tr>
+<tr><td>6</td><td>push</td><td>tag v1.0.0</td><td><code>c3467e8</code></td><td>03/11 17:00</td><td>2,7</td><td class="ok">xanh</td></tr>
+<tr><td>7</td><td>PR</td><td>report</td><td><code>00352e5</code></td><td>14/11 04:33</td><td>4,8</td><td class="ok">xanh</td></tr>
+<tr><td>8</td><td>PR</td><td>report</td><td><code>ef73283</code></td><td>14/11 04:42</td><td>2,0</td><td class="ok">xanh</td></tr>
+<tr><td>9</td><td>push</td><td>main</td><td><code>7a10f23</code></td><td>14/11 04:47</td><td>4,9</td><td class="ok">xanh</td></tr>
+<tr><td>10</td><td>PR</td><td>report</td><td><code>f8cda24</code></td><td>15/11 13:03</td><td>2,8</td><td class="ok">xanh</td></tr>
+<tr><td>11</td><td>PR</td><td>report</td><td><code>b832356</code></td><td>15/11 14:18</td><td>2,7</td><td class="ok">xanh</td></tr>
+</table>
+<p>Hai lần chạy đầu chưa có job <code>docker</code>, nên chỉ mất dưới một phút. Từ lần 3, mỗi lần chạy đủ bốn job. Thời gian dao động từ 2,0 đến 5,5 phút tùy cache: lần chạy có cache layer Docker (<code>type=gha</code>) còn nóng mất 2-3 phút, lần cache nguội hoặc có thay đổi ở lớp cài thư viện mất 5 phút. Cả hai đều dưới tiêu chí 15 phút của SPEC delivery-pipeline. Trong 11 lần, 10 lần xanh và 1 lần đỏ.</p>
+
+<h3>Thời gian từng bước</h3>
+<figure>
+<img src="img/ch4-docker-steps.png" style="width:90%">
+<figcaption>Thời gian các bước của job docker trong lần chạy 9 (push main, commit 7a10f23); bỏ các bước dưới 1 s</figcaption>
+</figure>
+<p>Trong lần chạy 9, ba job đầu mất 6 s (lint), 30 s (test-demo) và 18 s (test-api). Job <code>docker</code> mất 258 s, trong đó build image API chiếm 144 s (56%): phần lớn là cài torch CPU và các thư viện. Build image demo mất 54 s. Các bước kiểm tra (nạp mô hình không mạng, smoke test) chỉ tốn 12 s tổng cộng, nên chi phí của lớp bảo vệ này rất nhỏ so với giá trị của nó. Push hai image mất 18 s.</p>
+
+<h3>Một lần chạy đỏ thật</h3>
+<figure>
+<img src="../img/actions-red.png" style="width:85%">
+<figcaption>Lần chạy 3 (pull request, commit 08bb277): ba job test xanh, job docker đỏ</figcaption>
+</figure>
+<p>Lần chạy 3 là lần đầu job <code>docker</code> chạy đủ. Ba job lint và test xanh. Job <code>docker</code> build xong cả hai image, nạp mô hình không mạng thành công, smoke test API pass, nhưng đỏ ở bước "Smoke test demo container" sau 0 giây. Vì bước này đỏ, ba bước đăng nhập và push bị bỏ qua: không image lỗi nào lên Docker Hub. Đây đúng là hành vi thiết kế mong muốn.</p>
+<table>
+<caption>Phân tích lần chạy đỏ số 3</caption>
+<tr><th style="width:22%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Dấu hiệu</td><td>Bước smoke test demo đỏ ngay lập tức, trong khi log cho thấy container demo vẫn khởi động bình thường</td></tr>
+<tr><td>Nguyên nhân</td><td><code>docker-proxy</code> nhận kết nối rồi reset ngay khi Streamlit chưa lắng nghe cổng. Cờ <code>--retry-connrefused</code> của curl chỉ thử lại lỗi "connection refused", không thử lại lỗi reset.</td></tr>
+<tr><td>Sửa</td><td>Commit <code>88d3a2d</code>: <code>curl -fsS --retry 45 --retry-all-errors --retry-delay 2</code>, tức chờ tối đa 90 s</td></tr>
+<tr><td>Kiểm chứng</td><td>Lần chạy 4 xanh; mọi lần sau đều xanh, bước này mất 2 s</td></tr>
+<tr><td>Bài học</td><td>Smoke test phải chờ dịch vụ sẵn sàng theo cách chịu được mọi kiểu lỗi kết nối tạm thời</td></tr>
+</table>
+<figure>
+<img src="../img/actions-green.png" style="width:85%">
+<figcaption>Lần chạy 5 (push main, commit c3467e8): bốn job xanh, image được push</figcaption>
+</figure>
+
+<h3>Phát hành phiên bản có số hiệu</h3>
+<p>Phiên bản 1.0.0 được phát hành bằng một tag Git. Workflow nhận sự kiện push tag, build lại với cache và đẩy thêm tag <code>1.0.0</code> lên Docker Hub (lần chạy 6, 2,7 phút):</p>
+<pre class="code" data-lang="bash"># thư mục gốc repo, nhánh main đã pull mới nhất
+git tag v1.0.0
+git push origin v1.0.0
+# Actions: docker/metadata-action đổi tag git v1.0.0 thành tag image 1.0.0
+</pre>
+<p>Tag <code>latest</code> không đổi khi push tag Git, vì sự kiện tag không thuộc nhánh mặc định. Như vậy <code>latest</code> luôn chỉ bản build mới nhất của <code>main</code>, còn <code>1.0.0</code> là bản cố định để dùng khi cần tái lập.</p>
+
+<h2>Phát hành trên Docker Hub</h2>
+<table>
+<caption>Tag hiện có trên Docker Hub (29/11/2026; kích thước nén, MiB)</caption>
+<tr><th style="width:22%">Image</th><th>Tag</th><th style="width:16%">Kích thước</th><th style="width:16%">Đẩy lên</th><th style="width:16%">Commit</th></tr>
+<tr><td rowspan="4"><code>deepsat-api</code></td><td><code>latest</code></td><td>565,4</td><td>14/11</td><td><code>7a10f23</code></td></tr>
+<tr><td><code>sha-7a10f23</code></td><td>565,4</td><td>14/11</td><td><code>7a10f23</code></td></tr>
+<tr><td><code>1.0.0</code></td><td>565,0</td><td>03/11</td><td><code>c3467e8</code></td></tr>
+<tr><td><code>sha-c3467e8</code></td><td>565,0</td><td>03/11</td><td><code>c3467e8</code></td></tr>
+<tr><td rowspan="4"><code>deepsat-demo</code></td><td><code>latest</code></td><td>177,6</td><td>14/11</td><td><code>7a10f23</code></td></tr>
+<tr><td><code>sha-7a10f23</code></td><td>177,6</td><td>14/11</td><td><code>7a10f23</code></td></tr>
+<tr><td><code>1.0.0</code></td><td>176,4</td><td>03/11</td><td><code>c3467e8</code></td></tr>
+<tr><td><code>sha-c3467e8</code></td><td>176,4</td><td>03/11</td><td><code>c3467e8</code></td></tr>
+</table>
+<p>Hai image là công khai. Đến ngày lấy số liệu, <code>deepsat-api</code> có 212 lượt pull và <code>deepsat-demo</code> có 177 lượt pull. Số này gồm cả các lượt pull của job CI và của người dùng; Docker Hub không tách riêng hai nguồn.</p>
+<figure>
+<img src="../img/dockerhub-tags.png" style="width:95%">
+<figcaption>Trang Tags của quanluuu/deepsat-api trên Docker Hub ngày 03/11/2026: ba tag cùng một digest</figcaption>
+</figure>
+<p>Ba tag phát hành ngày 03/11 trỏ cùng một digest <code>e7baf204513f</code>, vì cùng được build từ commit <code>c3467e8</code>. Image API nặng 565 MiB khi nén. Trong đó torch CPU chiếm phần lớn; checkpoint chỉ 89 MB. Bảng 4.8 so kích thước với ngân sách mà CI kiểm (ngân sách tính trên kích thước giải nén mà <code>docker image inspect</code> báo).</p>
+<table>
+<caption>Kích thước image so với ngân sách</caption>
+<tr><th style="width:22%">Image</th><th>Nén (Docker Hub)</th><th>Ngân sách giải nén (CI)</th><th>Kết quả</th></tr>
+<tr><td><code>deepsat-api</code></td><td>565 MiB</td><td>&lt; 2,5 GB</td><td class="ok">Đạt ở mọi lần chạy xanh</td></tr>
+<tr><td><code>deepsat-demo</code></td><td>177 MiB</td><td>&lt; 600 MB</td><td class="ok">Đạt ở mọi lần chạy xanh</td></tr>
+</table>
+
+<h2>Hướng dẫn cài đặt và vận hành</h2>
+<h3>Chạy API bằng Docker</h3>
+<pre class="code" data-lang="bash">docker pull quanluuu/deepsat-api:1.0.0
+docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
+docker ps --filter name=deepsat-api      # STATUS chuyển sang (healthy)
+curl http://localhost:8000/health
+</pre>
+<p>Kết quả đúng của lệnh cuối:</p>
+<pre class="code" data-lang="json">{"status": "ok", "model_version": "tsvit-dinov3-fold1-t9", "device": "cpu"}
+</pre>
+<p>Gửi một cửa sổ mẫu:</p>
+<pre class="code" data-lang="bash">curl -X POST http://localhost:8000/predict -F file=@tests/fixtures/window.npz
+</pre>
+<figure>
+<img src="../img/predict-response.png" style="width:100%">
+<figcaption>Response thật của POST /predict với tests/fixtures/window.npz: status OK, confidence 0,9245</figcaption>
+</figure>
+<p>Response ở Hình 4.6 có <code>status</code> OK, <code>confidence</code> 0,9245 và bản đồ 24 × 24. Bản đồ này khớp 576/576 pixel với kết quả tính sẵn của app demo cho cùng cửa sổ. Thời gian xử lý thay đổi theo máy; trên CPU của máy phát triển là 0,5-1,7 s khi không có tải.</p>
+
+<h3>Kiểm tra nhanh bằng smoke test</h3>
+<pre class="code" data-lang="bash">python scripts/smoke_api.py http://localhost:8000 --wait 180
+</pre>
+<p>Output thật (dòng đầu in kèm nội dung <code>/health</code>, ở đây rút gọn thành <code>{...}</code>):</p>
+<pre class="code" data-lang="text">PASS /health ok with model_version: {...}
+PASS /predict returns 200 (got 200)
+PASS /predict status OK or UNCERTAIN (got OK)
+PASS pred is 24x24
+PASS pred values in 0..18
+PASS model_version matches /health
+confidence 0.9245, latency_ms 592
+PASS invalid file rejected with 422 (got 422)
+smoke test passed
+</pre>
+
+<h3>Chạy app demo</h3>
+<pre class="code" data-lang="bash">docker run -d --name deepsat-demo -p 8501:8501 quanluuu/deepsat-demo:1.0.0
+curl http://localhost:8501/_stcore/health      # ok
+# mở http://localhost:8501, chọn vùng, bấm "Analyze selected area"
+</pre>
+
+<h3>Chạy không cần Docker</h3>
+<p>Máy phát triển của dự án không cài được Docker Desktop (Windows báo lỗi DISM 14098 khi bật tính năng cần thiết). Vì vậy mọi bước <code>docker build</code> và <code>docker run</code> được kiểm trên runner GitHub Actions, còn trên máy cục bộ hệ thống được chạy trực tiếp bằng Python với cùng mã và cùng weights:</p>
+<pre class="code" data-lang="bash">python -m venv .venv &amp;&amp; .venv\Scripts\activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements_dinov3.txt -r api/requirements.txt
+# weights/best.pth: tải từ Release weights-v1
+# weights/dinov3:   mã DINOv3 tại commit 6876159
+uvicorn --factory api.main:create_app --host 127.0.0.1 --port 8000
+streamlit run app/crop_recognition_app.py
+</pre>
+
+<h3>Cấu hình khi vận hành</h3>
+<table>
+<caption>Các thay đổi cấu hình thường gặp khi vận hành</caption>
+<tr><th style="width:34%">Nhu cầu</th><th>Cách làm</th></tr>
+<tr><td>Đổi ngưỡng OK / UNCERTAIN</td><td><code>docker run -e CONFIDENCE_THRESHOLD=0.85 ...</code></td></tr>
+<tr><td>Cho phép suy luận lâu hơn trên máy yếu</td><td><code>-e INFER_TIMEOUT_S=20</code></td></tr>
+<tr><td>Giới hạn số luồng CPU</td><td><code>-e TORCH_THREADS=4</code></td></tr>
+<tr><td>Đổi cổng ngoài</td><td><code>-p 9000:8000</code></td></tr>
+<tr><td>Dùng dữ liệu demo khác</td><td><code>-e DEMO_DATA=/data/x.npz -v ./x.npz:/data/x.npz</code></td></tr>
+</table>
+
+<h3>Nâng cấp và quay lui</h3>
+<p>Vì mỗi phiên bản có tag cố định, nâng cấp và quay lui chỉ là đổi tag:</p>
+<pre class="code" data-lang="bash"># nâng cấp lên bản build mới nhất của main
+docker pull quanluuu/deepsat-api:latest
+docker rm -f deepsat-api
+docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:latest
+curl http://localhost:8000/health        # kiểm model_version
+# quay lui về bản cố định nếu bản mới có lỗi
+docker rm -f deepsat-api
+docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
+</pre>
+<p>Sau mỗi lần đổi, <code>model_version</code> trong <code>/health</code> cho biết mô hình nào đang chạy. Client lưu trường này kèm mỗi kết quả, nên luôn biết bản đồ nào do phiên bản nào tạo ra.</p>
+
+<h2>Kiểm thử sau triển khai</h2>
+<p>Kiểm thử sau triển khai trả lời câu hỏi: image thật, với weights thật, có chạy đúng hợp đồng không? Câu trả lời đến từ ba lớp, đều tự động trong job <code>docker</code>:</p>
+<table>
+<caption>Các lớp kiểm tra image trước khi phát hành</caption>
+<tr><th style="width:28%">Lớp</th><th>Kiểm tra</th><th style="width:22%">Bằng chứng</th></tr>
+<tr><td>Toàn vẹn weights</td><td><code>sha256sum -c SHA256SUMS</code> trước khi build</td><td>Bước "Verify weights checksum"</td></tr>
+<tr><td>Độc lập mạng</td><td><code>docker run --network none</code> nạp mô hình, in <code>loaded tsvit-dinov3-fold1-t9</code></td><td>Bước "Model loads without network"</td></tr>
+<tr><td>Hợp đồng API (TC-09)</td><td><code>smoke_api.py</code> trên container thật: 7 kiểm tra</td><td>Bước "Smoke test API container"</td></tr>
+<tr><td>Demo</td><td><code>/_stcore/health</code> trả <code>ok</code></td><td>Bước "Smoke test demo container"</td></tr>
+</table>
+<figure>
+<img src="../qa/tc09-ci-smoke.png" style="width:95%">
+<figcaption>Log bước smoke test API trong GitHub Actions (TC-09): 7/7 kiểm tra PASS</figcaption>
+</figure>
+<p>Trên CI, smoke test cho confidence 0,9245 và latency 523 ms. Confidence này bằng đúng confidence của TC-07 chạy trên Windows và của response ở Hình 4.6: mô hình trong container Linux cho kết quả giống mô hình chạy trực tiếp. Hình 4.8 cho thấy các test hợp đồng và tấn công cũng chạy trên CI ở mỗi lần push.</p>
+<figure>
+<img src="../qa/atk-ci-green.png" style="width:95%">
+<figcaption>Job test-api trên CI: 40 test (TC-01..05 và ATK-03..10) đều pass</figcaption>
+</figure>
+
+<h2>Hiệu năng và kiểm thử tải</h2>
+<h3>Kế hoạch đo</h3>
+<table>
+<caption>Kế hoạch kiểm thử tải</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Endpoint</td><td><code>POST /predict</code></td></tr>
+<tr><td>Tải</td><td>5 người dùng ảo (VU) trong 2 phút; mỗi VU gửi một request, chờ phản hồi, nghỉ 1 s, lặp lại</td></tr>
+<tr><td>Dữ liệu</td><td><code>tests/fixtures/window.npz</code>, 381 KB, 43 ngày</td></tr>
+<tr><td>Tiêu chí (chốt trước khi đo)</td><td>p95 &lt; 5 s; tỉ lệ lỗi HTTP &lt; 1%; tỉ lệ check đạt &gt; 99%</td></tr>
+<tr><td>Chỉ số ghi thêm</td><td>Tỉ lệ UNCERTAIN, tỉ lệ FALLBACK, <code>latency_ms</code> do API báo</td></tr>
+<tr><td>Môi trường</td><td>Laptop i7-1355U (10 nhân, 12 luồng), RAM 16 GB, Windows 11; uvicorn một tiến trình, không container</td></tr>
+<tr><td>Công cụ</td><td>k6 v2.3.0, script <code>tests/load/predict.js</code></td></tr>
+</table>
+<p>Ngưỡng được viết thẳng vào script, nên k6 tự đánh dấu đạt hay không và thoát với mã khác 0 khi trượt:</p>
+<pre class="code" data-lang="javascript">export const options = {
+  vus: 5,
+  duration: '2m',
+  thresholds: {
+    http_req_duration: ['p(95)&lt;5000'],   // SPEC: p95 &lt; 5 s
+    http_req_failed: ['rate&lt;0.01'],      // SPEC: error rate &lt; 1%
+    checks: ['rate&gt;0.99'],
+  },
+};
+</pre>
+
+<h3>Bốn lần đo và diễn tiến</h3>
+<figure>
+<img src="img/ch4-k6.png" style="width:95%">
+<figcaption>p50 và p95 của bốn lần đo k6 (5 VU × 2 phút), đọc từ các file k6 summary</figcaption>
+</figure>
+<table>
+<caption>Kết quả bốn lần đo k6</caption>
+<tr><th>Chỉ số</th><th>Lần 1</th><th>Lần 2</th><th>Lần 3</th><th>Lần 4</th></tr>
+<tr><td>Ngày</td><td>03/11</td><td>03/11</td><td>14/11</td><td>15/11</td></tr>
+<tr><td>Mã API</td><td>Ban đầu</td><td>Hủy future khi timeout (<code>764baf8</code>)</td><td>Trước sửa ATK</td><td>Giới hạn 5 suy luận (<code>02f061a</code>)</td></tr>
+<tr><td>Số request</td><td>57</td><td>138</td><td>109</td><td>170</td></tr>
+<tr><td>Throughput (req/s)</td><td>0,44</td><td>1,12</td><td>0,87</td><td>1,37</td></tr>
+<tr><td>p50 (s)</td><td>10,04</td><td>3,26</td><td>4,61</td><td>2,38</td></tr>
+<tr><td>p95 (s)</td><td class="bad">10,07</td><td class="bad">5,62</td><td class="ok">4,91</td><td class="ok">3,84</td></tr>
+<tr><td>p99 (s)</td><td>10,16</td><td>6,68</td><td>5,00</td><td>4,34</td></tr>
+<tr><td>Lỗi HTTP</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+<tr><td>FALLBACK</td><td>94,7%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+<tr><td>Kết luận</td><td class="bad">Trượt</td><td class="bad">Trượt</td><td class="ok">Đạt</td><td class="ok">Đạt</td></tr>
+</table>
+<p>Số liệu đọc từ <code>docs/report/k6-summary-run1.json</code>, <code>docs/report/k6-summary.json</code>, <code>docs/report/qa/k6-summary.json</code> và <code>docs/report/qa/k6-summary-after.json</code>, làm tròn hai chữ số. Hai báo cáo trước cắt bớt chữ số thay vì làm tròn (ví dụ ghi p95 lần 4 là 3,83 s); báo cáo này dùng giá trị làm tròn.</p>
+
+<h3>Phân tích nút thắt</h3>
+<ul>
+<li><b>Lần 1: hàng đợi không bao giờ giảm.</b> API chỉ chạy một suy luận một lúc. Request chờ quá 10 s nhận FALLBACK, nhưng suy luận của nó vẫn chạy sau đó, chiếm chỗ của request mới. 94,7% response là FALLBACK, p50 bằng đúng timeout.</li>
+<li><b>Lần 2: hủy suy luận bị bỏ rơi.</b> Khi timeout, API gọi <code>future.cancel()</code>. FALLBACK về 0%, throughput tăng 2,5 lần. p95 vẫn 5,62 s vì 5 người dùng chia nhau một CPU.</li>
+<li><b>Lần 3 và 4: đạt tiêu chí.</b> Cả hai lần đều đạt p95 &lt; 5 s. Lần 4 nhanh hơn lần 3, nhưng bản sửa giới hạn hàng đợi không làm suy luận nhanh hơn: hai lần đo cách nhau một ngày trên cùng laptop, tải nền của máy khác nhau. Kết luận đúng chỉ là: giới hạn 5 suy luận không gây 503 nào với 5 người dùng, và p95 vẫn dưới 5 s.</li>
+</ul>
+<p>Một request đơn lẻ khi không tải mất 0,5-1,1 s trong smoke test và các lần gọi thử; model card ghi p50 2,3 s khi đo 10 lần liên tiếp với 10 luồng. Với 5 người dùng và một worker, mỗi request chờ trung bình vài suy luận phía trước, nên p50 cỡ 2-5 s là hợp lý. Ước lượng sức chứa: với throughput 1,37 req/s đo ở lần 4, một tiến trình phục vụ khoảng 82 cửa sổ mỗi phút, tức khoảng 470 ha mỗi phút. Muốn tăng, cần chạy nhiều container sau một bộ cân bằng tải (Mục 4.9), mỗi container trên phần CPU riêng.</p>
+
+<h2>Giám sát và vận hành</h2>
+<p>Hệ thống hiện chưa có hạ tầng giám sát riêng. Các tín hiệu dưới đây đã có sẵn trong hệ thống và đủ để giám sát ở mức cơ bản; ngưỡng cảnh báo trong bảng là đề xuất, chưa được triển khai.</p>
+<table>
+<caption>Tín hiệu giám sát có sẵn và ngưỡng cảnh báo đề xuất</caption>
+<tr><th style="width:26%">Tín hiệu</th><th>Lấy từ đâu</th><th style="width:30%">Cảnh báo đề xuất</th></tr>
+<tr><td>Sống / chết</td><td><code>GET /health</code>, Docker HEALTHCHECK mỗi 30 s</td><td>Container <code>unhealthy</code> liên tục 2 phút</td></tr>
+<tr><td>Phiên bản đang chạy</td><td><code>model_version</code> trong <code>/health</code></td><td>Khác với phiên bản mong đợi sau khi triển khai</td></tr>
+<tr><td>Độ trễ</td><td><code>latency_ms</code> trong response</td><td>p95 &gt; 5 s trong 5 phút</td></tr>
+<tr><td>Quá tải</td><td>Tỉ lệ HTTP 503</td><td>&gt; 5% request trong 5 phút</td></tr>
+<tr><td>Lỗi mô hình</td><td>Tỉ lệ <code>status = FALLBACK</code></td><td>&gt; 1% request</td></tr>
+<tr><td>Trôi dữ liệu</td><td>Tỉ lệ <code>status = UNCERTAIN</code></td><td>Lệch xa mức 19% đo trên 300 cửa sổ fold 5 (Mục 3.4.3)</td></tr>
+<tr><td>Input xấu</td><td>Tỉ lệ HTTP 422 và nội dung <code>detail</code></td><td>Tăng đột biến: client gửi sai định dạng hoặc dò tìm lỗ hổng</td></tr>
+</table>
+<p>Tỉ lệ UNCERTAIN là tín hiệu đáng giá nhất về chất lượng. Trên dữ liệu giống huấn luyện, khoảng 19% cửa sổ có confidence dưới 0,80. Nếu người dùng gửi ảnh vùng khác hoặc năm khác, phân phối dữ liệu đổi và tỉ lệ này thường tăng. Khi đó cần đánh giá lại mô hình trước khi tin kết quả.</p>
+
+<h2>Mô hình triển khai đề xuất cho môi trường thật</h2>
+<figure>
+<img src="img/ch4-production.svg" style="width:100%">
+<figcaption>Mô hình triển khai đề xuất: reverse proxy phía trước nhiều container API (chưa triển khai)</figcaption>
+</figure>
+<p>Hệ thống hiện tại chỉ nên chạy trong mạng tin cậy. Để mở cho Internet, Hình 4.10 đề xuất đặt một reverse proxy (ví dụ nginx) phía trước. Mỗi chức năng của proxy đóng một rủi ro cụ thể ở Mục 4.11:</p>
+<table>
+<caption>Chức năng của reverse proxy và rủi ro tương ứng</caption>
+<tr><th style="width:34%">Chức năng</th><th>Rủi ro được đóng</th></tr>
+<tr><td>TLS (HTTPS)</td><td>Dữ liệu và API key đi trên đường truyền không mã hóa</td></tr>
+<tr><td>Xác thực API key</td><td>Ai biết URL cũng dùng được mô hình và CPU</td></tr>
+<tr><td>Rate limit theo client</td><td>Một client chiếm hết 5 chỗ trong hàng đợi, người khác chỉ nhận 503</td></tr>
+<tr><td><code>client_max_body_size 6m</code></td><td>Upload chunked không có <code>Content-Length</code> lọt qua middleware 413</td></tr>
+<tr><td>Chặn <code>/docs</code>, <code>/openapi.json</code></td><td>Lộ toàn bộ cấu trúc API cho người lạ</td></tr>
+<tr><td>Cân bằng tải đến N container</td><td>Một tiến trình CPU giới hạn throughput khoảng 1,4 req/s</td></tr>
+</table>
+<p>Thiết kế API không cần đổi để chạy sau proxy: mỗi container vẫn tự giới hạn 5 suy luận và tự trả 503, nên proxy có thể thử container khác khi nhận 503.</p>
+
+<h2>Xử lý sự cố</h2>
+<p>Bảng 4.15 liệt kê các sự cố đã gặp thật trong quá trình triển khai và một số sự cố dễ gặp khi làm lại các bước trong chương này.</p>
+<table>
+<caption>Sự cố khi triển khai và cách xử lý</caption>
+<tr><th style="width:30%">Dấu hiệu</th><th style="width:34%">Nguyên nhân</th><th>Cách xử lý</th></tr>
+<tr><td>Job docker đỏ ở smoke test demo sau 0 s</td><td><code>docker-proxy</code> reset kết nối khi Streamlit chưa lắng nghe</td><td><code>curl --retry 45 --retry-all-errors --retry-delay 2</code> (commit <code>88d3a2d</code>)</td></tr>
+<tr><td>Docker Desktop cài lỗi, DISM trả mã 14098</td><td>Component store của Windows hỏng; ổ C: gần đầy</td><td>Build và chạy image trên runner CI; cục bộ chạy bằng uvicorn và Streamlit</td></tr>
+<tr><td>k6: 94,7% response FALLBACK</td><td>Request đã timeout vẫn chạy suy luận</td><td>Hủy future khi timeout (commit <code>764baf8</code>)</td></tr>
+<tr><td><code>ModuleNotFoundError: fastapi</code> khi chạy pytest</td><td>Dùng Python hệ thống thay cho venv</td><td>Gọi <code>.venv/Scripts/python -m pytest</code></td></tr>
+<tr><td>uvicorn tự tắt không log, mọi request bị từ chối</td><td>Ổ C: hết chỗ, file tạm của torch không ghi được</td><td>Đặt <code>TMP</code>, <code>TEMP</code> sang ổ khác; chờ <code>/health</code> trước khi đo</td></tr>
+<tr><td><code>k6: command not found</code> ngay sau khi cài</td><td>Terminal chưa nhận PATH mới</td><td>Mở terminal mới hoặc gọi đường dẫn đầy đủ</td></tr>
+<tr><td>Ruff báo E501 ở mã gốc khi mới bật lint</td><td>Mã gốc có dòng 147 ký tự</td><td><code>line-length = 150</code> trong <code>pyproject.toml</code>, không sửa mã gốc</td></tr>
+<tr><td><code>sha256sum: WARNING: 1 computed checksum did NOT match</code></td><td>File weights tải về hỏng hoặc sai phiên bản</td><td>Tải lại từ Release <code>weights-v1</code>; CI tự dừng ở bước này</td></tr>
+<tr><td><code>port is already allocated</code> ở cổng 8000</td><td>Container hoặc server cũ còn chạy</td><td><code>docker rm -f deepsat-api</code> hoặc đổi cổng <code>-p 8001:8000</code></td></tr>
+<tr><td>Container API ở trạng thái <code>(health: starting)</code> sau khi chạy</td><td>Mô hình đang nạp; HEALTHCHECK có <code>start-period</code> 90 s</td><td>Chờ đến khi trạng thái là <code>(healthy)</code> rồi mới gửi request</td></tr>
+</table>
+
+<h2>Rủi ro còn lại và hướng khắc phục</h2>
+<table>
+<caption>Rủi ro còn lại sau triển khai</caption>
+<tr><th style="width:28%">Rủi ro</th><th>Hậu quả</th><th style="width:34%">Hướng khắc phục</th></tr>
+<tr><td>Tấn công đối kháng (ATK-01, ATK-02)</td><td>Nhiễu 0,03 độ lệch chuẩn trên 3 băng RGB làm accuracy còn 12,3%, mà status vẫn OK</td><td>Huấn luyện đối kháng với PGD; hiệu chỉnh confidence (temperature scaling); chỉ nhận ảnh từ nguồn tin cậy</td></tr>
+<tr><td>API không xác thực</td><td>Ai gọi được URL thì dùng được mô hình và CPU</td><td>API key hoặc OAuth ở reverse proxy (Mục 4.9)</td></tr>
+<tr><td>Giới hạn 503 chung cho mọi client</td><td>Một client flood chiếm hết chỗ</td><td>Rate limit theo client ở reverse proxy</td></tr>
+<tr><td><code>/docs</code>, <code>/openapi.json</code> mở</td><td>Lộ cấu trúc API</td><td><code>FastAPI(docs_url=None, redoc_url=None, openapi_url=None)</code> khi chạy thật</td></tr>
+<tr><td>Upload chunked không có <code>Content-Length</code></td><td>Body vẫn được lưu tạm xuống đĩa trước khi bị cắt ở 5 MB</td><td><code>client_max_body_size</code> ở reverse proxy</td></tr>
+<tr><td>Ảnh nền app chọn sai ngày</td><td>Ở ô 10112, "least cloudy date" là ảnh gần như đen (Hình 2.5)</td><td>Chọn ngày theo tỉ lệ pixel hợp lệ và độ sáng trong khoảng, thay cho trung vị thấp nhất</td></tr>
+<tr><td>Một fold, một mùa, một nước</td><td>Độ chính xác ở vùng hoặc năm khác chưa biết</td><td>Đánh giá trên dữ liệu mới; theo dõi tỉ lệ UNCERTAIN (Mục 4.8)</td></tr>
+<tr><td>Chỉ có image <code>linux/amd64</code></td><td>Máy ARM (Apple Silicon, Raspberry Pi) phải giả lập, chậm</td><td>Build thêm <code>linux/arm64</code> bằng Buildx</td></tr>
+<tr><td>Giấy phép khi phân phối lại</td><td>Image chứa weights DINOv3 (DINOv3 License) và dữ liệu dẫn xuất từ PASTIS (CC BY 4.0)</td><td>Kèm file license trong image, ghi nguồn trong app và model card (đã làm); rà soát lại điều khoản DINOv3 trước khi dùng thương mại</td></tr>
+</table>
+
+<h2>Tiểu kết chương</h2>
+<p>Chương 4 đã đưa hệ thống từ mã nguồn đến hai image công khai trên Docker Hub, chạy được bằng một lệnh trên mọi máy có Docker. Pipeline CI/CD đã chạy 11 lần, 10 lần xanh; lần đỏ duy nhất bị chặn trước khi push, đúng như thiết kế, và lần chạy xanh tiếp theo bắt đầu 8 phút sau. Mỗi image được kiểm toàn vẹn weights, khả năng chạy không mạng và hợp đồng API trước khi phát hành. Qua bốn lần đo tải, p95 với 5 người dùng đồng thời giảm từ 10,07 s xuống 3,84 s và đạt tiêu chí 5 s. Các rủi ro còn lại đều đã được xác định, kèm hướng khắc phục; phần lớn được đóng bằng một reverse proxy theo mô hình đề xuất.</p>
+</section>

@@ -30,8 +30,12 @@ class _Scan(HTMLParser):
             self.cap = []
         elif tag == 'table' and 'list' not in (a.get('class') or '').split():   # front-matter lists have a heading
             self.table = {'caption': None}
-        elif tag == 'pre' and 'code' in (a.get('class') or '').split():
-            self.code = []
+        elif tag in ('pre', 'div') and self.code is None and 'code' in (a.get('class') or '').split():
+            self.code, self.code_tag, self.depth = [], tag, 0     # a listing is a div of one div.row per line
+        elif tag in ('div', 'pre') and self.code is not None:
+            self.depth += 1
+            if a.get('class') == 'row' and self.code:
+                self.code.append('\n')
         elif tag == 'span' and a.get('class') == 'ln':
             self.in_ln = True
         elif tag == 'img':
@@ -59,7 +63,9 @@ class _Scan(HTMLParser):
             if not TAB_CAP.match(self.table['caption'] or ''):
                 self.problems.append(f'table caption not "Bảng c.n: ...": {self.table["caption"]!r}')
             self.table = None
-        elif tag == 'pre' and self.code is not None:
+        elif tag in ('div', 'pre') and self.code is not None and self.depth:
+            self.depth -= 1
+        elif self.code is not None and tag == self.code_tag:
             for n, line in enumerate(''.join(self.code).split('\n'), 1):
                 if len(line) > MAX_CODE:
                     self.problems.append(f'code line {n} longer than {MAX_CODE}: {line[:40]!r}...')

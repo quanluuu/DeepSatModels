@@ -111,6 +111,35 @@ def test_code_block_has_visible_line_numbers():
     assert '<span class="ln">1</span>' in out and '<span class="ln">2</span>' in out
 
 
+def test_wrap_html_keeps_spans_balanced():
+    parts = build.wrap_html('<span class="k">' + 'a' * 100 + '</span>', 80)
+    assert len(parts) == 2
+    assert parts[0] == '<span class="k">' + 'a' * 80 + '</span>'
+    assert parts[1] == '<span class="k">' + 'a' * 20 + '</span>'
+
+
+def test_wrap_html_counts_entities_as_one_character():
+    parts = build.wrap_html('&lt;' * 90, 80)
+    assert parts == ['&lt;' * 80, '&lt;' * 10]
+
+
+def test_source_listing_wraps_long_lines_and_keeps_line_numbers(tmp_path):
+    src = tmp_path / 'm.py'
+    src.write_text('x = 1\ny = "' + 'b' * 100 + '"\n', encoding='utf-8')
+    out = build.source_block('python', src.read_text(encoding='utf-8'))
+    assert '<span class="ln">1</span>' in out and '<span class="ln">2</span>' in out
+    assert '<span class="ln">3</span>' not in out          # the wrapped part of line 2 has no number of its own
+    assert out.count('<span class="ln">↪</span>') == 1
+    # one block per printed line: Paged.js mangles a single <pre> that runs over many pages
+    assert out.count('<pre class="row">') == 3
+    assert check.html_problems(out) == []
+
+
+def test_listing_rows_are_checked_for_width():
+    row = '<pre class="row"><span class="ln">1</span>' + 'x' * 81 + '</pre>'
+    assert check.html_problems('<div class="code listing">' + row + '</div>')
+
+
 def test_heading_kept_with_next_block():
     out = build.keep_headings('<h2 id="a">1.1. A</h2>\n<h3 id="b">1.1.1. B</h3>\n<p>text</p><p>more</p>')
     assert out.startswith('<div class="keep"><h2 id="a">') and '<p>text</p></div><p>more</p>' in out

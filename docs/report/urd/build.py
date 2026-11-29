@@ -41,12 +41,57 @@ def plain(s):
     return html.unescape(re.sub(r'<[^>]+>', '', s)).strip()
 
 
+def highlighted(lang, src):
+    return highlight(src, get_lexer_by_name(lang), HtmlFormatter(nowrap=True)).rstrip('\n').split('\n')
+
+
 def code_block(m):
-    src = html.unescape(m.group(2)).strip('\n')
-    out = highlight(src, get_lexer_by_name(m.group(1)), HtmlFormatter(nowrap=True)).rstrip('\n')
+    lines = highlighted(m.group(1), html.unescape(m.group(2)).strip('\n'))
     # line numbers are real text: Paged.js drops content: attr() and CSS counters (check.py skips span.ln)
-    lines = ''.join(f'<span class="ln">{n}</span>{line}\n' for n, line in enumerate(out.split('\n'), 1))
-    return f'<pre class="code">{lines}</pre>'
+    body = ''.join(f'<span class="ln">{n}</span>{line}\n' for n, line in enumerate(lines, 1))
+    return f'<pre class="code">{body}</pre>'
+
+
+CODE_WIDTH = 80   # same as check.MAX_CODE
+TOKEN = re.compile(r'<[^>]+>|&[#\w]+;|.', re.S)
+
+
+def wrap_html(line, width=CODE_WIDTH):
+    """split one highlighted line into pieces of at most width visible characters, closing and reopening spans"""
+    pieces, cur, stack, count = [], '', [], 0
+    for tok in TOKEN.findall(line):
+        if tok.startswith('</'):
+            stack.pop()
+        elif tok.startswith('<'):
+            stack.append(tok)
+        else:
+            if count == width:
+                pieces.append(cur + '</span>' * len(stack))
+                cur, count = ''.join(stack), 0
+            count += 1
+        cur += tok
+    return pieces + [cur]
+
+
+def source_block(lang, src):
+    """a whole source file: original line numbers, long lines wrapped onto ↪ continuation lines"""
+    # one <pre> per printed line: Paged.js mangles one long <pre> split over many pages, and drops
+    # whitespace-only text nodes outside <pre>
+    out = []
+    for n, line in enumerate(highlighted(lang, src.rstrip('\n')), 1):
+        first, *rest = wrap_html(line)
+        out.append(f'<pre class="row"><span class="ln">{n}</span>{first}</pre>')
+        out += [f'<pre class="row"><span class="ln">↪</span>{p}</pre>' for p in rest]
+    return f'<div class="code listing">{"".join(out)}</div>'
+
+
+SRC = re.compile(r'<pre class="code" data-lang="(\w+)" data-src="([^"]+)"></pre>')
+
+
+def committed(path):
+    """file content at HEAD, so uncommitted local edits never reach the report"""
+    return subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=HERE.parents[2], capture_output=True,
+                          check=True, encoding='utf-8').stdout
 
 
 def slug(text):
@@ -106,6 +151,7 @@ def chapter(num, body, toc, figs, tabs):
 
     body = HEAD.sub(head, body)
     body = CAP.sub(cap, body)
+    body = SRC.sub(lambda m: source_block(m.group(1), committed(m.group(2))), body)
     body = CODE.sub(code_block, body)
     body = keep_headings(body)
     return f'<section class="chapter{" appendix" if appendix else ""}">{body}</section>'
@@ -136,7 +182,7 @@ def build():
     if tabs:
         lists += toc_list('DANH MỤC BẢNG', [(0, i, t) for i, t, *_ in tabs], 'f')
     body = [resolve_refs(b, figs, tabs, toc) for b in body]
-    css = (HERE / 'style.css').read_text(encoding='utf-8') + HtmlFormatter(style='friendly').get_style_defs('pre.code')
+    css = (HERE / 'style.css').read_text(encoding='utf-8') + HtmlFormatter(style='friendly').get_style_defs('.code')
     doc = f'''<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Báo cáo tổng kết URD - DeepSatModels</title>
 <style>{css}</style>

@@ -62,6 +62,12 @@ code { font: 10pt Consolas, monospace; }
 /* code blocks: 9pt, at most 80 characters per line (check.py), so a line never wraps */
 pre.code { font: 9pt/1.35 Consolas, monospace; background: var(--code-bg); border: 1px solid var(--line);
            padding: 2mm 3mm 2mm 2mm; margin: 6pt 0 10pt; white-space: pre; text-align: left; }
+/* Phụ lục B listings: one div.row per line, so pages break between lines */
+div.code.listing { font: 9pt/1.35 Consolas, monospace; background: var(--code-bg); border: 1px solid var(--line);
+                   padding: 2mm 3mm 2mm 2mm; margin: 6pt 0 10pt; text-align: left; }
+div.code.listing pre.row { font: inherit; margin: 0; white-space: pre; break-inside: avoid; }
+.code .ln { display: inline-block; width: 7mm; margin-right: 2mm; text-align: right; color: #8a8f98;
+            user-select: none; }
 pre.code .ln { display: inline-block; width: 7mm; margin-right: 2mm; text-align: right; color: #8a8f98;
                user-select: none; }
 table.req td:first-child { white-space: nowrap; }   /* keep FR-15, NFR-13 on one line */

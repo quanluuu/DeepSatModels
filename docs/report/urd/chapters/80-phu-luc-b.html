@@ -1,0 +1,96 @@
+<section class="chapter" data-num="B">
+<h1>Mã nguồn</h1>
+<p>Phụ lục này in toàn văn các file mã nguồn do dự án viết mới, lấy đúng nội dung đã commit trên nhánh <code>report</code> tại thời điểm dựng báo cáo; thay đổi chưa commit không được đưa vào. Số ở lề trái là số dòng trong file gốc. Dòng dài hơn 80 ký tự được ngắt sang dòng sau, đánh dấu ↪ thay cho số dòng, nên số dòng vẫn khớp với file khi mở trong trình soạn thảo. Mã của kho gốc và mã DINOv3 không được in lại; chỉ các file dưới đây là do dự án viết.</p>
+<table>
+<caption data-ref="listing">Các file được in trong phụ lục, theo thứ tự xuất hiện</caption>
+<tr><th style="width:44%">File</th><th style="width:10%">Dòng</th><th>Vai trò</th></tr>
+<tr><td><code>models/TSViT/TSViT_dinov3.py</code></td><td>187</td><td>Mô hình và self-check</td></tr>
+<tr><td><code>configs/PASTIS24/TSViT_DINOv3_fold1.yaml</code></td><td>70</td><td>Cấu hình huấn luyện</td></tr>
+<tr><td><code>api/main.py</code></td><td>136</td><td>API FastAPI, kiểm tra đầu vào, hàng đợi</td></tr>
+<tr><td><code>api/predictor.py</code></td><td>40</td><td>Nạp mô hình, suy luận một cửa sổ</td></tr>
+<tr><td><code>app/demo_core.py</code></td><td>190</td><td>Lõi numpy của app demo</td></tr>
+<tr><td><code>app/crop_recognition_app.py</code></td><td>138</td><td>Giao diện Streamlit</td></tr>
+<tr><td><code>app/precompute.py</code></td><td>105</td><td>Tính sẵn dự đoán cho demo</td></tr>
+<tr><td><code>app/add_geo.py</code></td><td>55</td><td>Gắn tọa độ cho ô demo</td></tr>
+<tr><td><code>scripts/make_fixture.py</code></td><td>53</td><td>Cắt fixture từ PASTIS24</td></tr>
+<tr><td><code>scripts/smoke_api.py</code></td><td>82</td><td>Smoke test hợp đồng API</td></tr>
+<tr><td><code>docker/api.Dockerfile</code>, <code>docker/demo.Dockerfile</code></td><td>41, 21</td><td>Hai image</td></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td>193</td><td>Pipeline CI/CD</td></tr>
+<tr><td><code>tests/</code> (8 file)</td><td>712</td><td>Unit, mock, AI, tấn công, AppTest, k6</td></tr>
+</table>
+
+<h2>Mô hình</h2>
+<h3>models/TSViT/TSViT_dinov3.py</h3>
+<p>Lớp <code>TSViT_DINOv3</code> ([[sec-model]]), hàm chọn kiểu số thực cho GPU và self-check chạy bằng <code>python -m models.TSViT.TSViT_dinov3</code>.</p>
+<pre class="code" data-lang="python" data-src="models/TSViT/TSViT_dinov3.py"></pre>
+<h3>configs/PASTIS24/TSViT_DINOv3_fold1.yaml</h3>
+<p>Cấu hình của run T9 ([[sec-config]]); đường dẫn Kaggle được giữ chỗ bằng <code>&lt;dataset-...&gt;</code>.</p>
+<pre class="code" data-lang="yaml" data-src="configs/PASTIS24/TSViT_DINOv3_fold1.yaml"></pre>
+
+<h2>API suy luận</h2>
+<h3>api/main.py</h3>
+<p>Hợp đồng API ([[sec-contract]]), <code>read_window</code> ([[inputrules]]), middleware 413 và hàng đợi có giới hạn ([[sec-queue]]).</p>
+<pre class="code" data-lang="python" data-src="api/main.py"></pre>
+<h3>api/predictor.py</h3>
+<p>Dựng DINOv3 không cần file weights riêng, nạp checkpoint chặt, suy luận một cửa sổ qua đúng phép biến đổi lúc huấn luyện.</p>
+<pre class="code" data-lang="python" data-src="api/predictor.py"></pre>
+
+<h2>App demo</h2>
+<h3>app/demo_core.py</h3>
+<p>Hằng số lớp và bảng màu dùng chung, ghép cửa sổ, vùng chọn, diện tích, tọa độ, chiếu bản đồ lớp; self-check ở cuối file.</p>
+<pre class="code" data-lang="python" data-src="app/demo_core.py"></pre>
+<h3>app/crop_recognition_app.py</h3>
+<p>Giao diện hai cột và trạng thái phiên ([[sec-appstate]]).</p>
+<pre class="code" data-lang="python" data-src="app/crop_recognition_app.py"></pre>
+<h3>app/precompute.py</h3>
+<p>Chạy trên Kaggle: chọn 25 ô đa dạng nhất, dự đoán, ghép và lưu dữ liệu demo.</p>
+<pre class="code" data-lang="python" data-src="app/precompute.py"></pre>
+<h3>app/add_geo.py</h3>
+<p>Ma trận affine của từng ô từ <code>metadata.geojson</code> ([[sec-geo]]).</p>
+<pre class="code" data-lang="python" data-src="app/add_geo.py"></pre>
+
+<h2>Script</h2>
+<h3>scripts/make_fixture.py</h3>
+<p>Cắt <code>window.npz</code> và <code>eval_windows.npz</code> ([[fixtures]]).</p>
+<pre class="code" data-lang="python" data-src="scripts/make_fixture.py"></pre>
+<h3>scripts/smoke_api.py</h3>
+<p>Bảy kiểm tra hợp đồng, chỉ dùng thư viện chuẩn; chạy trên máy cục bộ và trong job <code>docker</code> của CI.</p>
+<pre class="code" data-lang="python" data-src="scripts/smoke_api.py"></pre>
+
+<h2>Container và CI/CD</h2>
+<h3>docker/api.Dockerfile</h3>
+<p>Image API ([[apidocker]]).</p>
+<pre class="code" data-lang="docker" data-src="docker/api.Dockerfile"></pre>
+<h3>docker/demo.Dockerfile</h3>
+<p>Image demo, không có torch.</p>
+<pre class="code" data-lang="docker" data-src="docker/demo.Dockerfile"></pre>
+<h3>.github/workflows/ci.yml</h3>
+<p>Bốn job: lint, test-demo, test-api, docker ([[sec-workflow]]).</p>
+<pre class="code" data-lang="yaml" data-src=".github/workflows/ci.yml"></pre>
+
+<h2>Kiểm thử</h2>
+<h3>tests/test_api.py</h3>
+<p>TC-01..05 với predictor giả.</p>
+<pre class="code" data-lang="python" data-src="tests/test_api.py"></pre>
+<h3>tests/test_attack_api.py</h3>
+<p>ATK-03..10 qua API.</p>
+<pre class="code" data-lang="python" data-src="tests/test_attack_api.py"></pre>
+<h3>tests/test_ai_model.py</h3>
+<p>TC-06..08 trên mô hình thật; bỏ qua khi không có weights.</p>
+<pre class="code" data-lang="python" data-src="tests/test_ai_model.py"></pre>
+<h3>tests/test_attack_model.py</h3>
+<p>ATK-01, ATK-02: FGSM và PGD trên mô hình thật, đánh dấu <code>xfail(strict=True)</code>.</p>
+<pre class="code" data-lang="python" data-src="tests/test_attack_model.py"></pre>
+<h3>tests/test_demo_core.py</h3>
+<p>Unit test của lõi demo.</p>
+<pre class="code" data-lang="python" data-src="tests/test_demo_core.py"></pre>
+<h3>tests/test_app.py</h3>
+<p>Bốn kịch bản AppTest.</p>
+<pre class="code" data-lang="python" data-src="tests/test_app.py"></pre>
+<h3>tests/test_make_fixture.py</h3>
+<p>Kiểm <code>make_fixture.py --eval</code> trên một zip PASTIS giả, không cần bộ dữ liệu thật.</p>
+<pre class="code" data-lang="python" data-src="tests/test_make_fixture.py"></pre>
+<h3>tests/load/predict.js</h3>
+<p>Script k6 của TC-10 ([[sec-runbook]] và mục kiểm thử tải ở Chương 4).</p>
+<pre class="code" data-lang="javascript" data-src="tests/load/predict.js"></pre>
+</section>

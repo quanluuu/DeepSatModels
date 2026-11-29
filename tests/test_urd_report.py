@@ -89,3 +89,13 @@ def test_line_numbers_do_not_count_toward_code_width():
 def test_code_block_has_visible_line_numbers():
     out = build.code_block(build.CODE.search('<pre class="code" data-lang="python">a = 1\nb = 2</pre>'))
     assert '<span class="ln">1</span>' in out and '<span class="ln">2</span>' in out
+
+
+def test_heading_kept_with_next_block():
+    out = build.keep_headings('<h2 id="a">1.1. A</h2>\n<h3 id="b">1.1.1. B</h3>\n<p>text</p><p>more</p>')
+    assert out.startswith('<div class="keep"><h2 id="a">') and '<p>text</p></div><p>more</p>' in out
+
+
+def test_heading_before_table_is_not_wrapped():
+    html = '<h2 id="a">1.1. A</h2>\n<table><caption>Bảng 1.1: T</caption></table>'
+    assert build.keep_headings(html) == html

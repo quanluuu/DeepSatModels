@@ -42,6 +42,15 @@ def slug(text):
     return re.sub(r'[^a-z0-9]+', '-', ''.join(c for c in s if not unicodedata.combining(c))).strip('-')
 
 
+KEEP = re.compile(r'((?:<h[23] id="[^"]*">.*?</h[23]>\s*)+)(<(p|figure|pre|ul)\b.*?</\3>)', re.S)
+
+
+def keep_headings(html_text):
+    """wrap headings with the block after them: Paged.js ignores break-after: avoid but honours break-inside: avoid.
+    Tables are left alone, since a table longer than a page cannot be kept whole."""
+    return KEEP.sub(lambda m: f'<div class="keep">{m.group(1)}{m.group(2)}</div>', html_text)
+
+
 def chapter(num, body, toc, figs, tabs):
     """num '1'..'4' chapter, 'A'.. appendix, '0' unnumbered section (MỞ ĐẦU, KẾT LUẬN)"""
     counters = {'h2': 0, 'h3': 0, 'fig': 0, 'tab': 0}
@@ -86,6 +95,7 @@ def chapter(num, body, toc, figs, tabs):
     body = HEAD.sub(head, body)
     body = CAP.sub(cap, body)
     body = CODE.sub(code_block, body)
+    body = keep_headings(body)
     return f'<section class="chapter{" appendix" if appendix else ""}">{body}</section>'
 
 

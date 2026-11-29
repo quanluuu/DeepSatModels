@@ -1,0 +1,301 @@
+<section class="chapter" data-num="3">
+<h1>Xây dựng</h1>
+<p>Chương này trình bày việc hiện thực thiết kế ở Chương 2 và kết quả đo được. Chương đi theo thứ tự xây dựng thật: môi trường và quy trình, mô hình, huấn luyện, đánh giá, API, app demo, rồi kết quả kiểm thử và tấn công. Số liệu huấn luyện lấy từ log Kaggle của run T9; số liệu đánh giá theo lớp được đo lại trên máy cục bộ bằng chính checkpoint đã phát hành.</p>
+
+<h2>Môi trường và quy trình phát triển</h2>
+<h3>Môi trường</h3>
+<table>
+<caption>Môi trường phát triển và huấn luyện</caption>
+<tr><th style="width:24%">Môi trường</th><th>Cấu hình</th><th style="width:30%">Dùng cho</th></tr>
+<tr><td>Máy phát triển</td><td>Windows 11, Intel Core i7-1355U, RAM 16 GB, GPU NVIDIA MX550 2 GB; Python 3.13.3, torch 2.11.0</td><td>Viết code, self-check, test, đo CPU, k6</td></tr>
+<tr><td>Kaggle Notebook</td><td>1 × Tesla T4 16 GB, Internet bật để cài thư viện; giới hạn 12 giờ mỗi phiên</td><td>Smoke benchmark T8, huấn luyện T9, đánh giá test</td></tr>
+<tr><td>GitHub Actions</td><td><code>ubuntu-latest</code>; Python 3.13 (demo), 3.11 (API)</td><td>Lint, test, build và push image</td></tr>
+<tr><td>Image API</td><td><code>python:3.11-slim</code>, torch CPU</td><td>Chạy mô hình phục vụ</td></tr>
+</table>
+
+<h3>Quy trình</h3>
+<p>Mỗi phần việc đi qua bốn bước: viết SPEC, chia task, hiện thực theo vòng TDD, commit. Kho mã có 11 file SPEC ở thư mục gốc: hai bản đồ module (CI/CD, kiểm thử) và chín spec cho từng module (API, container, pipeline, test demo, test AI, tấn công và ba báo cáo). Mỗi task kết thúc bằng một commit theo quy ước Conventional Commits, nên loại công việc đọc được ngay từ lịch sử Git.</p>
+<table>
+<caption>Commit của dự án theo loại (nhánh report, 18/10/2026 - 29/11/2026)</caption>
+<tr><th style="width:18%">Loại</th><th style="width:14%">Số commit</th><th>Nội dung</th></tr>
+<tr><td><code>docs</code></td><td>19</td><td>SPEC, README, model card, các báo cáo</td></tr>
+<tr><td><code>feat</code></td><td>12</td><td>Mô hình <code>TSViT_DINOv3</code> (1), app demo (9), API (2)</td></tr>
+<tr><td><code>test</code></td><td>11</td><td>TC-01..10, ATK-01..10, fixture dữ liệu</td></tr>
+<tr><td><code>fix</code></td><td>5</td><td>Sửa lỗ hổng tìm được bằng test tấn công, nhận T &gt; 60</td></tr>
+<tr><td><code>ci</code>, <code>build</code></td><td>6</td><td>Workflow GitHub Actions, Dockerfile</td></tr>
+<tr><td>Khác</td><td>5</td><td>refactor, merge pull request, cập nhật README</td></tr>
+<tr><td>Tổng</td><td>58</td><td></td></tr>
+</table>
+<table>
+<caption>Khối lượng mã do dự án viết mới (số dòng)</caption>
+<tr><th style="width:40%">Thành phần</th><th style="width:15%">Số dòng</th><th>Ghi chú</th></tr>
+<tr><td><code>models/TSViT/TSViT_dinov3.py</code></td><td>187</td><td>Mô hình và self-check</td></tr>
+<tr><td><code>api/</code></td><td>168</td><td>API và predictor</td></tr>
+<tr><td><code>app/</code></td><td>488</td><td>Lõi demo, app, precompute, gắn tọa độ</td></tr>
+<tr><td><code>tests/</code></td><td>879</td><td>Unit, mock, AI, tấn công, AppTest, k6</td></tr>
+<tr><td><code>scripts/</code></td><td>135</td><td>Cắt fixture, smoke test</td></tr>
+<tr><td><code>docker/</code>, <code>.github/workflows/</code></td><td>255</td><td>Hai Dockerfile, workflow CI/CD</td></tr>
+</table>
+<p>Ngoài ra dự án sửa ít dòng trong mã gốc: thêm tham số <code>restore_prefixes</code> cho <code>load_from_checkpoint</code>, thêm cờ <code>--test_only</code>, và nhập lười (lazy import) mô hình <code>FCN_CRNN</code> để môi trường mới không cần keras.</p>
+
+<h2>Hiện thực mô hình</h2>
+<h3>Lớp TSViT_DINOv3</h3>
+<p>Mô hình nằm trong file mới <code>models/TSViT/TSViT_dinov3.py</code> và dùng lại lớp <code>Transformer</code> của <code>TSViTdense.py</code>. Phần chính của <code>forward</code>:</p>
+<pre class="code" data-lang="python">frames = self.rgb_to_backbone_input(x[:, :, self.rgb_idx])
+dtype = amp_dtype(frames.device)
+with torch.no_grad(), torch.autocast(device_type=frames.device.type,
+                                     dtype=dtype, enabled=dtype is not None):
+    tokens = self.backbone.forward_features(frames)['x_norm_patchtokens']
+x = self.to_patch_embedding(tokens.float())
+x = rearrange(x, '(b t) n d -&gt; b n t d', b=B)
+x = x + temporal_pos_embedding.unsqueeze(1)
+</pre>
+<p>Token của DINOv3 xếp theo hàng trước cột, cùng thứ tự với patch của TSViT, nên không cần đổi chỗ. Kết quả của DINOv3 có thể ở fp16 khi chạy GPU; lệnh <code>tokens.float()</code> đưa về fp32 trước lớp chiếu, để phần được huấn luyện luôn tính ở fp32.</p>
+
+<h3>Khởi tạo ấm và đánh giá tập test</h3>
+<p>Thay đổi trong <code>utils/torch_utils.py</code> chỉ thêm một bộ lọc theo tên tham số:</p>
+<pre class="code" data-lang="python">if partial_restore:
+    net_dict = net.state_dict()
+    saved_net = {k: v for k, v in saved_net.items() if (k in net_dict)
+                 and (k not in ["linear_out.weight", "linear_out.bias"])}
+    if restore_prefixes:  # keep only params whose name starts with a prefix
+        saved_net = {k: v for k, v in saved_net.items()
+                     if k.startswith(tuple(restore_prefixes))}
+</pre>
+<p>Cờ <code>--test_only</code> nạp checkpoint, chạy hàm <code>evaluate</code> có sẵn trên tập test rồi trả về, không huấn luyện và không ghi file:</p>
+<pre class="code" data-lang="python">if test_only:  # evaluate a checkpoint on the test split, no training or saving
+    load_from_checkpoint(net, test_only, partial_restore=False, device=device)
+    net.to(device)
+    loss_input_fn = get_loss_data_input(config)
+    loss_fn = {'all': get_loss(config, device, reduction=None)}
+    print("test split metrics for %s" % test_only)
+    return evaluate(net, dataloaders['test'], loss_fn, config)
+</pre>
+
+<h3>Self-check không cần weights</h3>
+<p>Chạy <code>python -m models.TSViT.TSViT_dinov3</code> kiểm năm tính chất bằng một backbone giả có cùng giao diện với DINOv3:</p>
+<table>
+<caption>Các kiểm tra trong self-check của mô hình</caption>
+<tr><th style="width:5%">#</th><th>Kiểm tra</th><th style="width:34%">Điều kiện đúng</th></tr>
+<tr><td>1</td><td>Shape đầu ra với B = 2, T = 6</td><td><code>(2, 19, 24, 24)</code></td></tr>
+<tr><td>2</td><td>Ảnh vào backbone đã phóng</td><td><code>(12, 3, 96, 96)</code></td></tr>
+<tr><td>3</td><td>Backbone không có gradient, lớp chiếu có</td><td>Mọi <code>p.grad is None</code> trong backbone</td></tr>
+<tr><td>4</td><td>Backbone ở <code>eval()</code> khi mô hình ở <code>train()</code></td><td><code>backbone.training is False</code></td></tr>
+<tr><td>5</td><td>Reflectance 3000 sau chuyển đổi</td><td>Bằng <code>(1 − mean) / std</code> của ImageNet, sai số 1e-5</td></tr>
+<tr><td>6</td><td>Khởi tạo ấm (khi có checkpoint TSViT)</td><td>Tham số có tiền tố bằng checkpoint, còn lại giữ nguyên</td></tr>
+</table>
+<p>Kết quả trên máy phát triển: in ra <code>warm-start check passed</code> và <code>TSViT_DINOv3 self-check passed</code>.</p>
+
+<h2>Huấn luyện trên Kaggle</h2>
+<h3>Chuẩn bị</h3>
+<p>Dữ liệu và mã được đưa lên Kaggle dưới dạng bốn Kaggle Dataset, tải lên một lần: mã nguồn (tạo bằng <code>git archive</code>), PASTIS24, DINOv3 (mã tại commit <code>6876159</code> và file weights), và checkpoint TSViT gốc. Notebook sao chép mã sang thư mục ghi được, cài thư viện thiếu, thay các đường dẫn giữ chỗ <code>/kaggle/input/&lt;dataset-...&gt;</code> bằng đường dẫn thật, rồi chạy self-check và đọc thử một batch trước khi huấn luyện.</p>
+
+<h3>Đo thử và chốt lịch huấn luyện (T8)</h3>
+<table>
+<caption>Kết quả smoke benchmark T8 trên Kaggle, 1 × T4</caption>
+<tr><th style="width:45%">Đại lượng</th><th>Giá trị</th></tr>
+<tr><td>Batch huấn luyện</td><td>48</td></tr>
+<tr><td>Thời gian một bước</td><td>1,330 s</td></tr>
+<tr><td>Bộ nhớ GPU đỉnh</td><td>6,83 GiB</td></tr>
+<tr><td>Số bước mỗi epoch</td><td>758 (16,8 phút)</td></tr>
+<tr><td>Loss trung bình 10 bước đầu / 10 bước cuối</td><td>2,686 / 1,46</td></tr>
+<tr><td>Quyết định</td><td><code>num_epochs: 30</code>, <code>num_warmup_epochs: 3</code>, để vừa một phiên 12 giờ kèm thời gian đánh giá</td></tr>
+</table>
+
+<h3>Run T9: khởi tạo ấm, 30 epoch</h3>
+<figure>
+<img src="img/ch3-learning-curves.png" style="width:100%">
+<figcaption>Đường học của run T9: loss huấn luyện và eval (trái), mIoU và OA trên tập eval (phải)</figcaption>
+</figure>
+<p>Run T9 chạy 10,1 giờ trên một T4, gồm 22.740 bước huấn luyện và 11 lần đánh giá trên fold 4, mỗi lần khoảng 4,6 phút (Hình 3.1). Bảng 3.6 liệt kê toàn bộ 11 lần đánh giá.</p>
+<table>
+<caption>Kết quả 11 lần đánh giá trên tập eval (fold 4) của run T9</caption>
+<tr><th>Bước</th><th>Epoch</th><th>Loss eval</th><th>mIoU</th><th>OA</th><th>IoU micro</th><th>Acc macro</th><th>Giờ</th></tr>
+<tr><td>2.000</td><td>2,6</td><td>0,622</td><td>45,97%</td><td>78,23%</td><td>64,24%</td><td>56,42%</td><td>0,95</td></tr>
+<tr><td>4.000</td><td>5,3</td><td>0,577</td><td>50,73%</td><td>79,51%</td><td>65,99%</td><td>62,45%</td><td>1,83</td></tr>
+<tr><td>6.000</td><td>7,9</td><td>0,608</td><td>50,61%</td><td>79,89%</td><td>66,51%</td><td>61,12%</td><td>2,70</td></tr>
+<tr><td>8.000</td><td>10,6</td><td>0,589</td><td>53,49%</td><td>80,45%</td><td>67,30%</td><td>65,64%</td><td>3,57</td></tr>
+<tr><td>10.000</td><td>13,2</td><td>0,629</td><td>54,00%</td><td>80,41%</td><td>67,24%</td><td>65,68%</td><td>4,45</td></tr>
+<tr><td>12.000</td><td>15,8</td><td>0,640</td><td>53,09%</td><td>79,87%</td><td>66,49%</td><td>64,34%</td><td>5,32</td></tr>
+<tr><td><b>14.000</b></td><td><b>18,5</b></td><td><b>0,710</b></td><td><b>54,84%</b></td><td><b>80,49%</b></td><td><b>67,35%</b></td><td><b>66,50%</b></td><td><b>6,20</b></td></tr>
+<tr><td>16.000</td><td>21,1</td><td>0,803</td><td>54,66%</td><td>80,18%</td><td>66,91%</td><td>66,22%</td><td>7,07</td></tr>
+<tr><td>18.000</td><td>23,7</td><td>0,848</td><td>54,41%</td><td>80,12%</td><td>66,83%</td><td>65,92%</td><td>7,94</td></tr>
+<tr><td>20.000</td><td>26,4</td><td>0,935</td><td>54,00%</td><td>79,94%</td><td>66,58%</td><td>65,26%</td><td>8,82</td></tr>
+<tr><td>22.000</td><td>29,0</td><td>0,965</td><td>53,89%</td><td>79,85%</td><td>66,46%</td><td>65,09%</td><td>9,69</td></tr>
+</table>
+<p>Ba quan sát từ log:</p>
+<ul>
+<li><b>Epoch 1 không học.</b> Loss huấn luyện đứng ở 3,00-3,02 trong 750 bước đầu, gần ln 19 ≈ 2,94, tức mô hình đoán đều 19 lớp. Nguyên nhân là lịch học chỉ cập nhật cuối mỗi epoch (Mục 2.3.5), nên epoch 1 chạy với learning rate 1e-8. Từ epoch 2, loss giảm ngay xuống 0,94 ở bước 1.000.</li>
+<li><b>Overfit sau khoảng epoch 5.</b> Loss eval thấp nhất ở bước 4.000 (0,577) rồi tăng đều lên 0,965 ở bước 22.000, trong khi loss huấn luyện tiếp tục giảm xuống 0,16. mIoU eval vẫn tăng nhẹ đến bước 14.000 rồi đi ngang. Cấu hình không có weight decay, không dropout và không tăng cường dữ liệu.</li>
+<li><b>Chọn mô hình theo mIoU, không theo loss.</b> <code>best.pth</code> là checkpoint ở bước 14.000 (epoch 18,5) với mIoU eval 54,84%. Nếu chọn theo loss eval, checkpoint sẽ là bước 4.000 với mIoU thấp hơn 4,1 điểm.</li>
+</ul>
+<p>Sau khi huấn luyện, 188/188 tensor <code>backbone.*</code> trong <code>best.pth</code> được so với file weights DINOv3 gốc: tất cả giống hệt. Điều này xác nhận backbone thật sự đóng băng trong suốt 30 epoch.</p>
+
+<h3>Kết quả trên tập test</h3>
+<table>
+<caption>Kết quả của best.pth (run T9) trên tập test fold 5, 12.400 cửa sổ</caption>
+<tr><th style="width:45%">Thước đo</th><th>Giá trị</th></tr>
+<tr><td>mIoU (IoU macro)</td><td>53,93%</td></tr>
+<tr><td>OA (accuracy micro)</td><td>79,55%</td></tr>
+<tr><td>IoU micro</td><td>66,05%</td></tr>
+<tr><td>Accuracy macro</td><td>65,52%</td></tr>
+<tr><td>Loss test</td><td>0,791</td></tr>
+<tr><td>Thời gian đánh giá trên T4</td><td>4,7 phút (batch 24)</td></tr>
+</table>
+<p>Kết quả test thấp hơn eval 0,9 điểm mIoU, trong mức dao động bình thường giữa hai fold. TSViT gốc công bố mIoU 65,9% và OA 83,6%, trung bình trên 5 fold, với patch 2 × 2 và đủ 10 băng. Hai con số không so sánh trực tiếp được, vì dự án chưa chạy lại TSViT gốc trên cùng fold và cùng script (task T7 còn mở). Dù vậy khoảng cách 12 điểm mIoU cho thấy, ở cấu hình này, DINOv3 trên RGB chưa thay thế được nhúng tuyến tính trên 10 băng.</p>
+
+<h2>Đánh giá chi tiết mô hình</h2>
+<p>Log Kaggle chỉ ghi chỉ số tổng. Để biết mô hình đúng và sai ở đâu, <code>docs/report/urd/eval_classes.py</code> chạy lại chính checkpoint đã phát hành (<code>weights/best.pth</code>, GitHub Release <code>weights-v1</code>) trên 300 cửa sổ fold 5 mà TC-06 dùng, qua cùng <code>Predictor</code> của API, trên CPU. Kết quả tổng OA 79,43% và mIoU 51,63% trùng đến bốn chữ số với TC-06: phép đo tái lập được. Dữ liệu chi tiết lưu ở <code>docs/report/urd/data/eval300.json</code>.</p>
+<table>
+<caption>Các phép đo độ chính xác của best.pth</caption>
+<tr><th style="width:30%">Phép đo</th><th>Dữ liệu</th><th style="width:14%">mIoU</th><th style="width:14%">OA</th></tr>
+<tr><td>Eval khi huấn luyện (bước 14.000)</td><td>Fold 4, toàn bộ, GPU</td><td>54,84%</td><td>80,49%</td></tr>
+<tr><td>Test (<code>--test_only</code>)</td><td>Fold 5, 12.400 cửa sổ, GPU</td><td>53,93%</td><td>79,55%</td></tr>
+<tr><td>TC-06 và đánh giá theo lớp</td><td>Fold 5, 300 cửa sổ, CPU, qua API</td><td>51,63%</td><td>79,43%</td></tr>
+</table>
+<p>OA của 300 cửa sổ gần như bằng OA trên toàn bộ tập test. mIoU thấp hơn 2,3 điểm vì mẫu nhỏ có ít pixel cho các lớp hiếm: lớp hiếm nhất trong mẫu có 731 pixel, nên vài cửa sổ khó có thể kéo IoU của lớp đó xuống mạnh.</p>
+
+<h3>IoU theo lớp</h3>
+<figure>
+<img src="img/ch3-iou-per-class.png" style="width:90%">
+<figcaption>IoU của 19 lớp trên 300 cửa sổ fold 5, màu theo bảng màu của app</figcaption>
+</figure>
+<p>Hình 3.2 chia các lớp thành ba nhóm:</p>
+<ul>
+<li><b>Tốt (IoU ≥ 75%):</b> cải dầu mùa đông 88,3%, củ cải đường 85,7%, đậu tương 81,2%, ngô 78,3%, lúa mì mùa đông 77,9%, lúa mạch mùa đông 75,4%. Đây là các loại cây có đường NDVI đặc trưng rõ ở Hình 1.4 và trồng trên thửa lớn.</li>
+<li><b>Trung bình (40-75%):</b> nền, lúa mì cứng, đồng cỏ, hướng dương, khoai tây, nho.</li>
+<li><b>Kém (dưới 35%):</b> lúa mạch xuân 23,0%, cây họ đậu làm thức ăn 20,9%, ngũ cốc hỗn hợp 11,5%, cao lương 3,8%, cùng lúa mì lai, rau hoa quả và vườn cây ăn quả.</li>
+</ul>
+<p>Số pixel không giải thích hết kết quả. Đậu tương chỉ có 991 pixel mà đạt 81,2%, trong khi cây họ đậu có 2.722 pixel mà chỉ đạt 20,9%. Yếu tố quyết định là lớp có đường mùa vụ riêng hay giống một lớp khác.</p>
+
+<h3>Ma trận nhầm lẫn</h3>
+<figure>
+<img src="img/ch3-confusion.png" style="width:85%">
+<figcaption>Ma trận nhầm lẫn chuẩn hóa theo hàng (% pixel của lớp thật), chỉ ghi ô từ 5% trở lên</figcaption>
+</figure>
+<p>Các nhầm lẫn lớn nhất ở Hình 3.3 đều có lý do nông học:</p>
+<table>
+<caption>Các cặp nhầm lẫn lớn nhất trên 300 cửa sổ</caption>
+<tr><th style="width:30%">Lớp thật</th><th style="width:28%">Bị dự đoán thành</th><th>Giải thích</th></tr>
+<tr><td>Cây họ đậu làm thức ăn (14)</td><td>Đồng cỏ 44,3%</td><td>Cỏ linh lăng, cỏ ba lá cũng xanh quanh năm và được cắt nhiều lần như đồng cỏ</td></tr>
+<tr><td>Rau, hoa, quả (12)</td><td>Nền 45,1%</td><td>Lớp gộp nhiều cây khác nhau, thửa nhỏ, không có đường mùa vụ chung</td></tr>
+<tr><td>Nho (8)</td><td>Nền 39,1%</td><td>Hàng nho thưa, ở 10 m mỗi pixel lẫn nhiều đất giữa hàng</td></tr>
+<tr><td>Cao lương (18)</td><td>Đồng cỏ 35,8%, hướng dương 28,1%</td><td>Cây vụ xuân, cùng thời điểm xanh với hướng dương</td></tr>
+<tr><td>Lúa mì lai (10)</td><td>Lúa mì mùa đông 29,2%</td><td>Hai loại ngũ cốc vụ đông gần như cùng lịch sinh trưởng</td></tr>
+<tr><td>Ngũ cốc hỗn hợp (17)</td><td>Lúa mì mùa đông 27,5%, cải dầu 17,0%</td><td>Bản chất là hỗn hợp nhiều loại ngũ cốc</td></tr>
+<tr><td>Đồng cỏ (1)</td><td>Nền 21,3%</td><td>Nền gồm cả bãi cỏ, ven đường không có trong hồ sơ khai báo</td></tr>
+</table>
+<p>Nhầm với nền là lỗi phổ biến nhất: 9 trong 18 loại cây có trên 19% pixel bị dự đoán là nền. Phần lớn lỗi nằm ở biên thửa, nơi patch 4 × 4 pixel của <code>TSViT_DINOv3</code> thô hơn patch 2 × 2 của TSViT gốc.</p>
+
+<h3>Confidence và độ tin cậy của trạng thái</h3>
+<figure>
+<img src="img/ch3-confidence.png" style="width:95%">
+<figcaption>Accuracy theo confidence của từng cửa sổ trong 300 cửa sổ fold 5, với ngưỡng 0,80 của API</figcaption>
+</figure>
+<p>Hình 3.4 trả lời câu hỏi: trạng thái OK và UNCERTAIN của API có ý nghĩa không? Với ngưỡng 0,80, 57 trong 300 cửa sổ (19%) nhận UNCERTAIN. Accuracy trung bình của nhóm này là 64,3%, so với 82,3% của 243 cửa sổ OK. Hệ số tương quan giữa confidence và accuracy là 0,51. Ngưỡng vì vậy có ích: nó đưa phần lớn cửa sổ yếu sang để người dùng kiểm tra.</p>
+<p>Tuy nhiên ngưỡng không phải bảo đảm. 18 cửa sổ có trạng thái OK mà accuracy dưới 50%. Confidence là softmax của một mô hình chưa hiệu chỉnh, và Mục 3.8 cho thấy kẻ tấn công còn có thể giữ confidence cao trong khi làm sai gần hết bản đồ. Model card ghi rõ hạn chế này.</p>
+
+<h2>Hiện thực API suy luận</h2>
+<h3>Predictor</h3>
+<p><code>api/predictor.py</code> gói mô hình và tiền xử lý. Lớp này nhận cửa sổ thô, đưa qua đúng phép biến đổi của lúc huấn luyện, chạy mô hình và trả bản đồ lớp cùng confidence:</p>
+<pre class="code" data-lang="python">def predict(self, img, doy):
+    """img (T, 10, 24, 24), doy (T,) -&gt; class map (24, 24), confidence"""
+    sample = {'img': np.asarray(img, np.float32), 'doy': np.asarray(doy),
+              'labels': np.zeros((1,) + np.shape(img)[-2:], np.uint8)}
+    x = self.transform(sample)['inputs'].unsqueeze(0)   # (1, 60, 24, 24, 11)
+    with torch.no_grad():
+        prob = self.model(x).softmax(1)[0]                  # (19, 24, 24)
+    conf, pred = prob.max(0)
+    return pred.numpy(), float(conf.mean())
+</pre>
+<p>Phép biến đổi của PASTIS cần nhãn, nên predictor truyền một bản đồ nhãn toàn 0; nhãn này không dùng đến khi suy luận. Khi khởi động, <code>from_env</code> dựng DINOv3 từ mã nguồn cục bộ với <code>pretrained=False</code> rồi nạp checkpoint với <code>strict=True</code>. Bộ nhớ đỉnh khi suy luận một cửa sổ trên CPU là 889 MB (model card).</p>
+
+<h3>Kiểm tra đầu vào</h3>
+<p>Hàm <code>read_window</code> hiện thực toàn bộ luật ở Bảng 2.9 theo thứ tự rẻ trước, đắt sau. Đoạn chặn decompression bomb đọc kích thước khai báo trong thư mục zip, trước khi giải nén:</p>
+<pre class="code" data-lang="python">d = np.load(io.BytesIO(raw), allow_pickle=False)   # never unpickle uploads
+...
+with d:
+    # sizes from the zip directory: checked before inflating
+    if any(m.file_size &gt; MAX_MEMBER_BYTES for m in d.zip.infolist()):
+        raise ValueError('array too large for one window')
+</pre>
+<p>Mỗi lỗi trả một thông báo cụ thể cho người dùng, ví dụ <code>doy must be in date order</code> hay <code>img values must be in -5000..25000, or -10000 for no data</code>. Route <code>/predict</code> đổi <code>ValueError</code> thành HTTP 422; mô hình không được gọi.</p>
+
+<h3>Smoke test</h3>
+<p><code>scripts/smoke_api.py</code> là kiểm tra hợp đồng dùng chung cho máy cục bộ và CI. Script chờ <code>/health</code> tối đa 180 s, rồi kiểm bảy điều: health trả <code>ok</code> và có <code>model_version</code>; <code>/predict</code> với fixture trả 200; <code>status</code> là OK hoặc UNCERTAIN; <code>pred</code> là 24 × 24; mọi giá trị trong 0..18; <code>model_version</code> khớp với health; file rác trả 422. Script thoát mã 1 nếu một điều sai, nên CI dừng ngay.</p>
+
+<h2>Hiện thực app demo</h2>
+<h3>Tính sẵn dự đoán</h3>
+<p><code>app/precompute.py</code> chạy trên Kaggle với GPU. Script lấy danh sách cửa sổ của fold 5, chỉ giữ các ô có đủ 25 cửa sổ, quét 100 ô ứng viên và chọn 25 ô có nhiều loại cây nhất để demo đa dạng. Với mỗi ô, script chạy mô hình trên 25 cửa sổ, ghép lại và lưu cùng ảnh RGB và nhãn thật. Thứ tự ghép được kiểm trên dữ liệu thật bằng hàm đo độ chênh lệch ở biên:</p>
+<pre class="code" data-lang="python">def border_jump(img):
+    """mean abs difference across the internal window borders"""
+    edges = np.arange(1, GRID) * (img.shape[-1] // GRID)
+    return np.abs(img[..., edges] - img[..., edges - 1]).mean() \
+        + np.abs(img[..., edges, :] - img[..., edges - 1, :]).mean()
+</pre>
+<p>Thứ tự hàng trước cột cho độ chênh lệch biên nhỏ hơn thứ tự cột trước hàng, nên được dùng. File kết quả <code>demo_patches.npz</code> nặng 0,87 MB và được commit vào Git; app chỉ cần file này.</p>
+
+<h3>Lõi demo và giao diện</h3>
+<p><code>app/demo_core.py</code> chỉ dùng numpy, nên test được trên CI mà không cần Streamlit hay bản đồ. Các hàm chính: <code>stitch</code> ghép 25 cửa sổ, <code>clip_roi</code> cắt vùng chọn theo biên ô, <code>area_table</code> đếm pixel theo lớp và đổi sang ha, <code>to_lonlat</code> và <code>roi_from_lonlat</code> đổi giữa pixel và tọa độ bản đồ bằng ma trận affine, <code>warp</code> chiếu bản đồ lớp lên khung bản đồ. Self-check <code>python -m app.demo_core</code> kiểm: cửa sổ j nằm đúng vị trí hàng <code>j // 5</code>, cột <code>j % 5</code>; tổng diện tích các lớp (gồm nền) bằng diện tích vùng chọn; vùng chọn chạm biên không gây lỗi.</p>
+<p><code>app/crop_recognition_app.py</code> dựng giao diện ở Mục 2.5: hai cột, bản đồ folium với ảnh nền Esri, công cụ vẽ hình chữ nhật, và trạng thái trong <code>st.session_state</code>. Test <code>tests/test_app.py</code> dùng Streamlit AppTest để chạy app không cần trình duyệt, với bốn kịch bản: app hiển thị với dữ liệu demo thật; bấm Analyze thì xuất hiện "Result (prediction)"; thiếu file dữ liệu thì báo lỗi; dữ liệu thiếu tọa độ thì báo lỗi.</p>
+
+<h2>Kết quả kiểm thử</h2>
+<p>Mười test case ở Bảng 2.16 được chạy trên mã cuối cùng, sau khi đã sửa các lỗ hổng ở Mục 3.8. Kết quả đo ngày 14 và 15/11/2026; file bằng chứng nằm trong <code>docs/report/qa/</code>.</p>
+<table class="req">
+<caption>Kết quả 10 test case kiểm thử</caption>
+<tr><th style="width:9%">ID</th><th>Kiểm tra</th><th style="width:12%">Chạy ở</th><th style="width:36%">Kết quả thật</th><th style="width:9%"></th></tr>
+<tr><td>TC-01</td><td><code>/health</code> báo phiên bản</td><td>CI</td><td>200, đúng 3 trường</td><td class="ok">PASS</td></tr>
+<tr><td>TC-02</td><td>Biên ngưỡng 0,80</td><td>CI</td><td>Đúng 4/4 giá trị biên; ngưỡng đổi được qua cấu hình</td><td class="ok">PASS</td></tr>
+<tr><td>TC-03</td><td>Mô hình treo quá timeout</td><td>CI</td><td>FALLBACK; request chờ phía sau bị hủy, mô hình chỉ chạy 1 lần</td><td class="ok">PASS</td></tr>
+<tr><td>TC-04</td><td>Mô hình ném exception</td><td>CI</td><td>200, FALLBACK</td><td class="ok">PASS</td></tr>
+<tr><td>TC-05</td><td>Input sai bị chặn</td><td>CI</td><td>11/11 file sai cho 422, 0 lần gọi mô hình; T = 61 được nhận</td><td class="ok">PASS</td></tr>
+<tr><td>TC-06</td><td>Độ chính xác</td><td>Local</td><td>OA 79,4%, mIoU 51,6% trên 300 cửa sổ</td><td class="ok">PASS</td></tr>
+<tr><td>TC-07</td><td>Tất định</td><td>Local</td><td>0 pixel khác; confidence 0,9245 cả hai lần</td><td class="ok">PASS</td></tr>
+<tr><td>TC-08</td><td>Nhiễu ±1%</td><td>Local</td><td>Trung bình 97,9% pixel giữ lớp; thấp nhất 84,2%</td><td class="ok">PASS</td></tr>
+<tr><td>TC-09</td><td>Container trên CI</td><td>CI</td><td>7/7 kiểm tra PASS; latency 523 ms</td><td class="ok">PASS</td></tr>
+<tr><td>TC-10</td><td>Tải k6, 5 người × 2 phút</td><td>Local</td><td>170 request; p50 2,37 s; p95 3,83 s; p99 4,34 s; lỗi 0%</td><td class="ok">PASS</td></tr>
+</table>
+<p>Trên CI, bước "API contract and attack tests" chạy 40 test, gồm 23 test của TC-01..05 và 17 test của ATK-03..10, tất cả pass. TC-07 và TC-09 cho cùng confidence 0,9245 trên cùng một cửa sổ: mô hình trong container trên Linux và mô hình chạy trực tiếp trên Windows cho kết quả giống nhau.</p>
+<p>Một lỗi hồi quy đã được bắt nhờ bộ test. Sau khi thêm luật miền giá trị, TC-08 bắt đầu nhận 422: nhiễu ±1% biến giá trị no-data -10000 thành khoảng -10100, nằm ngoài miền. Lỗi nằm ở test chứ không ở API, vì dữ liệu thật không có -10100. Test được sửa để giữ nguyên giá trị no-data; kết quả TC-08 không đổi.</p>
+
+<h2>Kết quả tấn công</h2>
+<h3>Tổng hợp trước và sau khi sửa</h3>
+<table class="req">
+<caption>Kết quả 10 test case tấn công, trước và sau khi sửa</caption>
+<tr><th style="width:9%">ID</th><th style="width:16%">Tấn công</th><th>Trước khi sửa</th><th style="width:28%">Sau khi sửa</th></tr>
+<tr><td>ATK-01</td><td>FGSM</td><td>Accuracy 80,8% còn 57,1%; 29,5% pixel đổi lớp; UNCERTAIN 1/20</td><td class="bad">Chưa sửa, rủi ro còn lại</td></tr>
+<tr><td>ATK-02</td><td>PGD 10 bước</td><td>Accuracy 80,8% còn 12,3%; 72,1% pixel đổi lớp; UNCERTAIN 0/20</td><td class="bad">Chưa sửa, rủi ro còn lại</td></tr>
+<tr><td>ATK-03</td><td>Giá trị ngoài miền</td><td>Mô hình thật trả OK, confidence ≥ 0,99 cho ảnh toàn 32767, toàn -32768, toàn 0</td><td class="ok">422, 4/4</td></tr>
+<tr><td>ATK-04</td><td>NaN, Inf</td><td>NaN ở băng RGB: HTTP 500. NaN ở băng khác và Inf: OK 0,9997</td><td class="ok">422, 2/2</td></tr>
+<tr><td>ATK-05</td><td>Decompression bomb</td><td>File dưới 1 MB làm server cấp phát đỉnh 883 MB</td><td class="ok">422; đỉnh 3 MB</td></tr>
+<tr><td>ATK-06</td><td>Pickle (RCE)</td><td>Đã chặn: 422, payload không chạy</td><td class="ok">Giữ nguyên, an toàn</td></tr>
+<tr><td>ATK-07</td><td>File giả mạo</td><td>Đã chặn: zip cắt cụt và polyglot PNG cho 422; tên file không được dùng</td><td class="ok">Giữ nguyên, an toàn</td></tr>
+<tr><td>ATK-08</td><td>Upload 50 MB</td><td>422, nhưng chỉ sau khi server đã nhận hết 50 MB</td><td class="ok">413 trước khi đọc body</td></tr>
+<tr><td>ATK-09</td><td>12 request đồng thời</td><td>Mọi request xếp hàng; 2 request chờ đến timeout và nhận FALLBACK</td><td class="ok">5 OK và 7 × 503 có Retry-After; <code>/health</code> &lt; 1 s</td></tr>
+<tr><td>ATK-10</td><td>Thao túng <code>doy</code></td><td>Đảo ngược, xáo trộn, một ngày lặp 3 lần: 3/3 được nhận</td><td class="ok">422, 3/3; ngày lặp 2 lần vẫn được nhận</td></tr>
+</table>
+<p>Lần chạy trước khi sửa cho 5 passed, 12 failed, 2 xfailed (<code>junit-attack-before.xml</code>). Sau khi sửa: 17 passed, 0 failed, 2 xfailed (<code>junit-attack-after.xml</code>). Hai bản sửa nằm trong hai commit: <code>abf5cc5</code> (bomb, NaN/Inf, miền giá trị, <code>doy</code>) và <code>02f061a</code> (413 và 503).</p>
+
+<h3>Tấn công đối kháng</h3>
+<figure>
+<img src="img/ch3-attacks.png" style="width:85%">
+<figcaption>Accuracy trên 20 cửa sổ fold 5 dưới tấn công, ε = 0,03 × độ lệch chuẩn của băng</figcaption>
+</figure>
+<p>Tấn công đối kháng dùng gradient của loss theo đầu vào để tìm nhiễu làm mô hình sai nhiều nhất, với biên độ mỗi giá trị tối đa ε = 0,03 độ lệch chuẩn của băng. Nhiễu ngẫu nhiên cùng biên độ chỉ làm accuracy giảm từ 80,8% xuống 71,4%. FGSM (một bước) giảm xuống 57,1%, PGD (10 bước) xuống 12,3% (Hình 3.5). Đáng lo hơn, confidence vẫn cao: với PGD, 0/20 cửa sổ bị đánh dấu UNCERTAIN. Ngưỡng 0,80 không phát hiện được tấn công.</p>
+<p>Để có gradient, test tạm thay <code>torch.no_grad</code> trong mô hình bằng một context rỗng qua <code>mock.patch</code>; mã mô hình không bị sửa. Gradient theo đầu vào chỉ khác 0 ở ba băng RGB, vì đó là các băng DINOv3 nhìn thấy; kẻ tấn công chỉ cần sửa ba băng. Cách sửa thật sự là huấn luyện đối kháng, nằm ngoài phạm vi đề tài. Hai test được giữ với <code>xfail(strict=True)</code>: nếu sau này mô hình trở nên bền vững, test sẽ chuyển đỏ để người viết gỡ đánh dấu.</p>
+
+<h3>Ví dụ một bản sửa: hàng đợi có giới hạn</h3>
+<p>Trước khi sửa, hàng đợi không giới hạn: càng nhiều request thì người đến sau càng chờ lâu, rồi vẫn nhận FALLBACK. Bản sửa đếm số suy luận đã nhận mà chưa xong và từ chối sớm:</p>
+<pre class="code" data-lang="python">with lock:
+    if pending &gt;= MAX_PENDING:
+        raise HTTPException(status_code=503, detail='server busy, retry later',
+                            headers={'Retry-After': str(math.ceil(timeout_s))})
+    pending += 1
+future = pool.submit(predictor.predict, img, doy)
+future.add_done_callback(release)   # runs on finish, failure or cancel: no leak
+</pre>
+<p>Kết quả giống nhau trong 5/5 lần chạy ATK-09: 5 request được phục vụ, 7 request nhận 503 ngay, không request nào phải chờ đến FALLBACK. TC-10 sau bản sửa không có 503 nào với 5 người dùng đồng thời, tức giới hạn không ảnh hưởng tải bình thường.</p>
+
+<h2>Tiểu kết chương</h2>
+<p>Chương 3 đã hiện thực toàn bộ thiết kế trong 58 commit. Mô hình <code>TSViT_DINOv3</code> được huấn luyện 30 epoch trong 10,1 giờ trên một T4, đạt mIoU 53,93% và OA 79,55% trên tập test, với backbone giữ nguyên tuyệt đối. Log huấn luyện cho thấy overfit từ khoảng epoch 5 và một lỗi lịch học có sẵn làm epoch 1 không học. API, app demo và các script đều có self-check hoặc test. Cả 10 test case kiểm thử đều pass. Trong 10 loại tấn công, 6 lỗ hổng thật đã được sửa, 2 loại đã an toàn từ đầu, và 2 tấn công đối kháng còn là rủi ro. Chương 4 trình bày việc triển khai hệ thống này.</p>
+</section>

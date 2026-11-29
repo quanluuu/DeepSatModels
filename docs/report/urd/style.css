@@ -66,3 +66,4 @@ pre.code .ln { display: inline-block; width: 7mm; margin-right: 2mm; text-align:
                user-select: none; }
 table.req td:first-child { white-space: nowrap; }   /* keep FR-15, NFR-13 on one line */
 .cover .info p { text-align: left; }
+.keep { break-inside: avoid; }   /* heading + next block, see build.keep_headings */

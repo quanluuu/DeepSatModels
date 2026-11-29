@@ -281,7 +281,7 @@ WORKDIR /srv
 <tr><td>AI</td><td>TC-06 độ chính xác, TC-07 tất định, TC-08 nhiễu ±1%</td><td>—</td></tr>
 <tr><td>Automation</td><td>—</td><td>TC-09 container trên CI, TC-10 tải bằng k6</td></tr>
 </table>
-<table>
+<table class="req">
 <caption>Thiết kế 10 test case kiểm thử</caption>
 <tr><th style="width:9%">ID</th><th>Đầu vào, điều kiện</th><th style="width:36%">Kết quả đúng</th></tr>
 <tr><td>TC-01</td><td><code>GET /health</code>, stub predictor</td><td>200, có <code>status</code>, <code>model_version</code>, <code>device</code></td></tr>
@@ -298,7 +298,7 @@ WORKDIR /srv
 <p>Ngưỡng của TC-06 là số đo trên tập test trừ 5 điểm. Ngưỡng của TC-08 dựa trên độ nhiễu đo của Sentinel-2: sai số hiệu chuẩn bức xạ cỡ vài phần trăm, nên mô hình phải ổn định với nhiễu nhỏ hơn mức đó. Quy tắc chung: nếu test không đạt, giữ test đỏ và ghi số thật; không hạ ngưỡng.</p>
 
 <h3>Thiết kế test tấn công</h3>
-<table>
+<table class="req">
 <caption>Thiết kế 10 test case tấn công</caption>
 <tr><th style="width:9%">ID</th><th style="width:24%">Loại tấn công</th><th>Cách làm</th><th style="width:26%">Kết quả an toàn</th></tr>
 <tr><td>ATK-01</td><td>Đối kháng FGSM</td><td>Nhiễu theo dấu gradient, ε = 0,03 độ lệch chuẩn</td><td>Đo và báo cáo mức giảm độ chính xác</td></tr>

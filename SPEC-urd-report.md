@@ -29,14 +29,14 @@ Người đọc: giảng viên chấm báo cáo.
    6. Chương 3 Xây dựng: hiện thực từng module, thí nghiệm huấn luyện và kết quả, kiểm thử TC-01..10, tấn công ATK-01..10.
    7. Chương 4 Triển khai: Docker Hub, CI/CD chạy thật, hướng dẫn chạy, kiểm thử tải, vận hành, rủi ro còn lại.
    8. Kết luận và hướng phát triển; tài liệu tham khảo.
-   9. Phụ lục A Liên kết: GitHub `https://github.com/quanluuu/DeepSatModels`; sản phẩm `https://hub.docker.com/r/quanluuu/deepsat-api`, `https://hub.docker.com/r/quanluuu/deepsat-demo`; design (file Figma tạo ở U3); data PASTIS (Zenodo 5012942, Google Drive của tác giả TSViT), weights (GitHub Release `weights-v1`).
+   9. Phụ lục A Liên kết: GitHub `https://github.com/quanluuu/DeepSatModels`; sản phẩm `https://hub.docker.com/r/quanluuu/deepsat-api`, `https://hub.docker.com/r/quanluuu/deepsat-demo`; design `https://www.figma.com/design/5rXUrmRSR7ZuYUPyP1C54i` (tạo ở U3: tokens, components, màn hình Ready/Analyzed, 4 sơ đồ); data PASTIS (Zenodo 5012942, Google Drive của tác giả TSViT), weights (GitHub Release `weights-v1`).
    10. Phụ lục B Mã nguồn: listing các module chính (`api/`, `app/`, `models/TSViT/`, `scripts/`, `tests/`), có số dòng.
    11. Phụ lục C Bằng chứng: bảng "số liệu → file nguồn", danh sách commit.
 2. PDF ≥ 200 trang, A4.
 3. Không có trang trắng. Trang trắng: không có ảnh và chỉ có số trang / header.
 4. Mọi `<img>` và hình SVG nằm trong `<figure>` có `<figcaption>` dạng "Hình c.n: ...". Mọi bảng có caption "Bảng c.n: ...".
 5. Ảnh không bị kéo giãn: không `<img>` nào đặt cả `width` lẫn `height`; CSS ép `height: auto`.
-6. Code: font monospace 10pt, có số dòng, tô màu cú pháp, không dòng nào dài hơn 95 ký tự (dòng dài được ngắt ở nguồn listing).
+6. Code: font monospace 9pt, có số dòng, tô màu cú pháp, không dòng nào dài hơn 80 ký tự, nên không dòng nào bị trình duyệt tự ngắt (dòng dài được ngắt ở nguồn listing).
 7. Chương đồng đều: bốn chương chính (1-4), mỗi chương có số trang trong khoảng ±40% trung bình của bốn chương; mỗi chương có cùng khung: giới thiệu chương, các mục, tiểu kết chương.
 8. Thiết kế đồng nhất sản phẩm: bảng màu lớp cây trồng, màu khung ROI `#ffd400` và tên "Crop recognition" dùng giống demo app và file Figma.
 9. Định dạng: A4, Times New Roman 13pt, dãn dòng 1.5, lề trên/dưới 2 cm, trái 3 cm, phải 2 cm; mỗi chương bắt đầu trang mới; số trang giữa chân trang.

@@ -234,10 +234,10 @@
 <table class="req">
 <caption>Yêu cầu chức năng của app demo và phát hành</caption>
 <tr><th style="width:10%">Mã</th><th>Yêu cầu</th><th style="width:28%">Kiểm chứng</th></tr>
-<tr><td>FR-11</td><td>Người dùng chọn một trong 25 ô (1,2 km × 1,2 km) của tập test.</td><td>AppTest, kiểm tra thủ công</td></tr>
+<tr><td>FR-11</td><td>Người dùng chọn một trong 25 ô (1,2 km × 1,2 km) của tập test, bằng danh sách "Available region" hoặc bằng cách bấm viền trắng của ô trên bản đồ.</td><td>AppTest, kiểm tra thủ công</td></tr>
 <tr><td>FR-12</td><td>Người dùng chọn vùng bằng công cụ hình chữ nhật trên bản đồ, hoặc chọn cả ô bằng "Whole region".</td><td>AppTest</td></tr>
 <tr><td>FR-13</td><td>Nút "Analyze selected area" tô màu vùng theo lớp dự đoán và hiện bảng diện tích (ha) từng lớp, có dòng nền và tổng.</td><td>AppTest, self-check <code>demo_core</code></td></tr>
-<tr><td>FR-14</td><td>Công tắc "Show ground truth (PASTIS)" hiện nhãn thật thay cho dự đoán.</td><td>AppTest</td></tr>
+<tr><td>FR-14</td><td>Sau khi phân tích, app hiện ba ảnh cạnh nhau cho vùng chọn: ảnh RGB ngày ít mây nhất, dự đoán <code>TSViT_DINOv3</code> và nhãn thật PASTIS.</td><td>AppTest</td></tr>
 <tr><td>FR-16</td><td>Mỗi push và pull request chạy ruff và pytest trên GitHub Actions.</td><td>Ảnh Actions</td></tr>
 <tr><td>FR-17</td><td>Khi nhánh <code>main</code> xanh, build hai image <code>quanluuu/deepsat-api</code> và <code>quanluuu/deepsat-demo</code>, chạy smoke test rồi push lên Docker Hub.</td><td>TC-09, ảnh Docker Hub</td></tr>
 </table>
@@ -312,8 +312,8 @@
 <caption>Đặc tả UC-01 Xem bản đồ cây trồng</caption>
 <tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
 <tr><td>Tác nhân</td><td>Người dùng nghiên cứu</td></tr>
-<tr><td>Tiền điều kiện</td><td>App đang chạy; file <code>app/data/demo_patches.npz</code> có mặt</td></tr>
-<tr><td>Luồng chính</td><td>1. Người dùng mở app, thấy ảnh vệ tinh của ô mặc định và khung "Selected area".<br>2. Người dùng chọn một ô trong danh sách "Available region (1.2 km × 1.2 km)".<br>3. Người dùng kéo công cụ hình chữ nhật để chọn vùng.<br>4. Người dùng bấm "Analyze selected area".<br>5. App tô màu vùng theo lớp dự đoán.</td></tr>
+<tr><td>Tiền điều kiện</td><td>App đang chạy; file <code>app/data/demo_patches.npz</code> có mặt; trình duyệt tải được bản đồ nền Esri World Imagery</td></tr>
+<tr><td>Luồng chính</td><td>1. Người dùng mở app, thấy ảnh vệ tinh của ô mặc định và khung "Selected area".<br>2. Người dùng chọn một ô trong danh sách "Available region (1.2 km × 1.2 km)", hoặc bấm viền trắng của ô đó trên bản đồ vệ tinh.<br>3. Người dùng kéo công cụ hình chữ nhật để chọn vùng.<br>4. Người dùng bấm "Analyze selected area".<br>5. App tô màu vùng theo lớp dự đoán.</td></tr>
 <tr><td>Luồng thay thế</td><td>3a. Người dùng bấm "Whole region": vùng là cả ô 120 × 120 pixel.<br>3b. Người dùng bấm "Reselect area": vùng trở về mặc định 60 × 60 pixel.<br>3c. Vùng vẽ vượt ra ngoài ô: app cắt vùng theo biên ô.</td></tr>
 <tr><td>Ngoại lệ</td><td>Thiếu file dữ liệu: app báo <code>Demo data not found</code>.</td></tr>
 <tr><td>Hậu điều kiện</td><td>Vùng chọn hiển thị bản đồ lớp dự đoán, màu theo bảng màu cố định của 19 lớp.</td></tr>
@@ -333,8 +333,8 @@
 <tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
 <tr><td>Tác nhân</td><td>Người dùng nghiên cứu</td></tr>
 <tr><td>Tiền điều kiện</td><td>Đã thực hiện UC-01</td></tr>
-<tr><td>Luồng chính</td><td>1. Người dùng bật "Show ground truth (PASTIS)".<br>2. App tô vùng chọn theo nhãn thật thay cho dự đoán.<br>3. Người dùng tắt công tắc để quay lại dự đoán.</td></tr>
-<tr><td>Ràng buộc</td><td>Bảng diện tích vẫn tính từ dự đoán, không từ nhãn thật.</td></tr>
+<tr><td>Luồng chính</td><td>1. Sau bước "Analyze selected area", app hiện ba ảnh dưới bản đồ: "RGB image (least cloudy date)", "TSViT_DINOv3 prediction", "PASTIS ground truth".<br>2. Ba ảnh cùng phóng to theo vùng chọn và dùng chung bảng màu 19 lớp.<br>3. Người dùng so sánh dự đoán với nhãn thật bằng mắt.</td></tr>
+<tr><td>Ràng buộc</td><td>Bảng diện tích chỉ tính từ dự đoán, không từ nhãn thật. Nhãn void được hiển thị như nền.</td></tr>
 <tr><td>Yêu cầu liên quan</td><td>FR-14</td></tr>
 </table>
 <table>

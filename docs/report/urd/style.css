@@ -33,7 +33,7 @@ body * { text-align-last: auto; }
 .front { page: front; break-before: page; }
 h2.fh { text-align: center; font-size: 14pt; border: 0; color: var(--ink); }
 ul.toc { list-style: none; padding: 0; margin: 0; text-align: left; line-height: 1.3; }
-ul.toc li { margin: 0 0 1pt; }
+ul.toc li { margin: 0 0 1pt; text-align: left; }
 ul.toc a { color: inherit; text-decoration: none; display: flex; }
 ul.toc a::after { content: target-counter(attr(href), page); margin-left: auto; padding-left: 3mm; }
 ul.toc a::before { content: ""; order: 1; flex: 1; border-bottom: 1px dotted var(--muted); margin: 0 2mm 1.2ex; }
@@ -59,11 +59,10 @@ th, td { border: 1px solid var(--line); padding: 1mm 2mm; vertical-align: top; }
 th { background: var(--code-bg); }
 
 code { font: 10pt Consolas, monospace; }
-pre.code { font: 10pt/1.35 Consolas, monospace; background: var(--code-bg); border: 1px solid var(--line);
-           padding: 2mm 3mm 2mm 0; margin: 6pt 0 10pt; white-space: pre-wrap; text-align: left; }
-pre.code .line { display: block; padding-left: 12mm; text-indent: -10mm; }
-pre.code .line::before { content: attr(data-n);   /* not a CSS counter: Paged.js prints 0 */
-                         display: inline-block; width: 8mm;
-                         margin-right: 2mm; text-align: right; color: #999; text-indent: 0; }
+/* code blocks: 9pt, at most 80 characters per line (check.py), so a line never wraps */
+pre.code { font: 9pt/1.35 Consolas, monospace; background: var(--code-bg); border: 1px solid var(--line);
+           padding: 2mm 3mm 2mm 2mm; margin: 6pt 0 10pt; white-space: pre; text-align: left; }
+pre.code .ln { display: inline-block; width: 7mm; margin-right: 2mm; text-align: right; color: #8a8f98;
+               user-select: none; }
 table.req td:first-child { white-space: nowrap; }   /* keep FR-15, NFR-13 on one line */
 .cover .info p { text-align: left; }

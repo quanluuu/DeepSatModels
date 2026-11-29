@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="640" viewBox="0 0 900 640" font-family="Arial, Helvetica, sans-serif" font-size="12">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect width="900" height="640" fill="#ffffff"/>
+  <!-- frozen zone -->
+  <rect x="300" y="86" width="580" height="196" rx="8" fill="#f3f3f3" stroke="#888" stroke-dasharray="6 4"/>
+  <text x="312" y="104" font-weight="bold" fill="#555">Phần thay thế của đề tài (thay cho Linear(10·p², dim) của TSViT)</text>
+  <g stroke="#333" stroke-width="1.2">
+    <rect x="300" y="14" width="300" height="50" rx="6" fill="#fff4cc"/>
+    <rect x="20" y="120" width="250" height="50" rx="6" fill="#ffffff"/>
+    <rect x="20" y="196" width="250" height="50" rx="6" fill="#ffffff"/>
+    <rect x="320" y="118" width="250" height="68" rx="6" fill="#ffffff"/>
+    <rect x="600" y="118" width="260" height="68" rx="6" fill="#d9d9d9"/>
+    <rect x="600" y="208" width="260" height="56" rx="6" fill="#dbe8f5"/>
+    <rect x="300" y="310" width="300" height="44" rx="6" fill="#ffffff"/>
+    <rect x="300" y="378" width="300" height="56" rx="6" fill="#dbe8f5"/>
+    <rect x="300" y="458" width="300" height="56" rx="6" fill="#dbe8f5"/>
+    <rect x="300" y="538" width="300" height="44" rx="6" fill="#dbe8f5"/>
+    <rect x="300" y="600" width="300" height="34" rx="6" fill="#fff4cc"/>
+  </g>
+  <g fill="#111" text-anchor="middle">
+    <text x="450" y="34" font-weight="bold">Đầu vào sau tiền xử lý PASTIS</text>
+    <text x="450" y="52">B × 60 × 24 × 24 × 11 (10 băng chuẩn hóa + kênh ngày)</text>
+    <text x="145" y="140" font-weight="bold">Kênh ngày → one-hot 366</text>
+    <text x="145" y="158">B·T × 366</text>
+    <text x="145" y="216" font-weight="bold">Linear(366, 128)</text>
+    <text x="145" y="234">nhúng vị trí thời gian B × T × 128</text>
+    <text x="445" y="138" font-weight="bold">RGB = băng B4, B3, B2</text>
+    <text x="445" y="155">trả về reflectance, ÷ 3000, kẹp [0, 1]</text>
+    <text x="445" y="171">chuẩn hóa ImageNet, phóng 24 → 96 px</text>
+    <text x="730" y="138" font-weight="bold">DINOv3 ViT-S/16 (đóng băng)</text>
+    <text x="730" y="155">no_grad, eval, 21,6 triệu tham số</text>
+    <text x="730" y="171">B·T × 36 token × 384</text>
+    <text x="730" y="230" font-weight="bold">Linear(384, 128)</text>
+    <text x="730" y="248">B × 36 × T × 128</text>
+    <text x="450" y="330" font-weight="bold">Cộng nhúng thời gian, ghép 19 token lớp</text>
+    <text x="450" y="346">(B·36) × (19 + T) × 128</text>
+    <text x="450" y="398" font-weight="bold">Temporal transformer</text>
+    <text x="450" y="414">4 lớp, 4 head × 32, MLP 512 → giữ 19 token</text>
+    <text x="450" y="428">(B·36) × 19 × 128</text>
+    <text x="450" y="478" font-weight="bold">Spatial transformer</text>
+    <text x="450" y="494">+ nhúng vị trí 36 patch; 4 lớp, 4 head × 32</text>
+    <text x="450" y="508">(B·19) × 36 × 128</text>
+    <text x="450" y="558" font-weight="bold">MLP head: LayerNorm + Linear(128, 16)</text>
+    <text x="450" y="574">mỗi patch 4×4 pixel, mỗi lớp</text>
+    <text x="450" y="622" font-weight="bold">Logits B × 19 × 24 × 24 → argmax → bản đồ lớp</text>
+  </g>
+  <g stroke="#333" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M300 40C150 40 145 60 145 118"/>
+    <path d="M445 64V116"/>
+    <path d="M145 170V194"/>
+    <path d="M570 152H598"/>
+    <path d="M730 186V206"/>
+    <path d="M730 264C730 290 600 300 520 308"/>
+    <path d="M145 246C145 300 250 320 298 326"/>
+    <path d="M450 354V376"/>
+    <path d="M450 434V456"/>
+    <path d="M450 514V536"/>
+    <path d="M450 582V598"/>
+  </g>
+  <g font-size="11" fill="#555" font-style="italic">
+    <text x="738" y="201">gradient dừng tại mũi tên này</text>
+    <text x="620" y="400">khởi tạo từ checkpoint TSViT gốc</text>
+    <text x="620" y="414">(restore_prefixes), rồi fine-tune</text>
+    <text x="620" y="490">khởi tạo ngẫu nhiên</text>
+  </g>
+</svg>

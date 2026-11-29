@@ -36,7 +36,8 @@ def test_stretched_img():
 
 
 def test_long_code_line():
-    assert any('code line' in p for p in check.html_problems('<pre class="code">' + 'x' * 96 + '</pre>'))
+    assert check.html_problems('<pre class="code">' + 'x' * 80 + '</pre>') == []
+    assert any('code line' in p for p in check.html_problems('<pre class="code">' + 'x' * 81 + '</pre>'))
 
 
 def test_private_text():
@@ -78,3 +79,13 @@ def test_unnumbered_section():
 
 def test_front_matter_list_table_needs_no_caption():
     assert check.html_problems('<table class="list"><tr><td>API</td></tr></table>') == []
+
+
+def test_line_numbers_do_not_count_toward_code_width():
+    line = '<span class="ln">12</span>' + 'x' * 80
+    assert check.html_problems('<pre class="code">' + line + '</pre>') == []
+
+
+def test_code_block_has_visible_line_numbers():
+    out = build.code_block(build.CODE.search('<pre class="code" data-lang="python">a = 1\nb = 2</pre>'))
+    assert '<span class="ln">1</span>' in out and '<span class="ln">2</span>' in out

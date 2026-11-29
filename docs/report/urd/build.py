@@ -32,7 +32,8 @@ def plain(s):
 def code_block(m):
     src = html.unescape(m.group(2)).strip('\n')
     out = highlight(src, get_lexer_by_name(m.group(1)), HtmlFormatter(nowrap=True)).rstrip('\n')
-    lines = ''.join(f'<span class="line">{line}</span>\n' for line in out.split('\n'))
+    # line numbers are real text: Paged.js drops content: attr() and CSS counters (check.py skips span.ln)
+    lines = ''.join(f'<span class="ln">{n}</span>{line}\n' for n, line in enumerate(out.split('\n'), 1))
     return f'<pre class="code">{lines}</pre>'
 
 

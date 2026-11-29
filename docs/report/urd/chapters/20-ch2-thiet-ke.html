@@ -1,0 +1,337 @@
+<section class="chapter" data-num="2">
+<h1>Thiết kế</h1>
+<p>Chương này trình bày cách hệ thống đáp ứng các yêu cầu ở Chương 1. Thiết kế đi từ tổng thể đến chi tiết: nguyên tắc, kiến trúc, mô hình, API, giao diện, container, CI/CD và kiểm thử. Mỗi quyết định thiết kế được gắn với yêu cầu (FR, NFR) mà nó phục vụ. Các sơ đồ trong chương là cùng một file SVG với bản thiết kế trên Figma (Phụ lục A), nên báo cáo và bản thiết kế không lệch nhau.</p>
+
+<h2>Nguyên tắc thiết kế</h2>
+<table>
+<caption>Nguyên tắc thiết kế và lý do</caption>
+<tr><th style="width:28%">Nguyên tắc</th><th>Áp dụng</th><th style="width:16%">Phục vụ</th></tr>
+<tr><td>Một đường tiền xử lý duy nhất</td><td>API gọi lại <code>PASTIS_segmentation_transform(is_training=False)</code> của lúc huấn luyện, không viết lại chuẩn hóa hay đệm chuỗi.</td><td>NFR-01, NFR-08</td></tr>
+<tr><td>Không sửa mã cũ khi không cần</td><td>Mô hình mới nằm trong file riêng <code>TSViT_dinov3.py</code>; lớp <code>TSViT</code> gốc giữ nguyên. Tham số mới đều có giá trị mặc định giữ hành vi cũ.</td><td>Ràng buộc tương thích</td></tr>
+<tr><td>Phụ thuộc được tiêm từ ngoài</td><td><code>TSViT_DINOv3(cfg, backbone=None)</code> và <code>create_app(predictor=None)</code> nhận đối tượng từ ngoài, nên test dùng được stub, không cần weights hay GPU.</td><td>NFR-11</td></tr>
+<tr><td>Hỏng thì báo rõ, không im lặng</td><td>Mọi kết quả có <code>status</code>: OK, UNCERTAIN hoặc FALLBACK. Input sai trả 422 trước khi gọi mô hình.</td><td>FR-08, FR-09</td></tr>
+<tr><td>Tách phần nặng khỏi phần nhẹ</td><td>App demo chỉ đọc dự đoán tính sẵn, không cần torch; API mang mô hình. Hai image riêng.</td><td>NFR-10, NFR-12</td></tr>
+<tr><td>Mọi thứ tái lập được</td><td>Config YAML, commit DINOv3 cố định, checksum SHA256 cho weights, seed cố định trong test.</td><td>NFR-08, NFR-13</td></tr>
+</table>
+
+<h2>Kiến trúc tổng thể</h2>
+<figure>
+<img src="img/ch2-architecture.svg" style="width:100%">
+<figcaption>Kiến trúc tổng thể: huấn luyện, phát hành và vận hành</figcaption>
+</figure>
+<p>Hệ thống chia thành ba vùng (Hình 2.1). Vùng huấn luyện chạy trên Kaggle với GPU T4: đọc PASTIS24, huấn luyện <code>TSViT_DINOv3</code>, xuất <code>best.pth</code> và tính sẵn dữ liệu demo. Vùng mã nguồn và phát hành nằm trên GitHub: mã nguồn ở repository, weights ở GitHub Release, và GitHub Actions build hai image rồi đẩy lên Docker Hub. Vùng vận hành là bất kỳ máy nào có Docker: không cần GPU, không cần dữ liệu PASTIS gốc.</p>
+<p>Ba vùng chỉ nối với nhau qua ba vật mang: file <code>best.pth</code> (kèm checksum), file <code>demo_patches.npz</code> và hai Docker image. Nhờ vậy vùng vận hành không phụ thuộc vào môi trường huấn luyện.</p>
+<table>
+<caption>Các thành phần phần mềm</caption>
+<tr><th style="width:26%">Thành phần</th><th>Vai trò</th><th style="width:30%">Mã nguồn</th></tr>
+<tr><td>Bộ đọc dữ liệu</td><td>Đọc pickle, chuẩn hóa 10 băng, thêm kênh ngày, cắt hoặc đệm về 60 ngày</td><td><code>data/PASTIS24/</code></td></tr>
+<tr><td>Mô hình</td><td><code>TSViT_DINOv3</code>: DINOv3 đóng băng + transformer thời gian và không gian</td><td><code>models/TSViT/TSViT_dinov3.py</code></td></tr>
+<tr><td>Huấn luyện, đánh giá</td><td>Vòng lặp huấn luyện, đánh giá eval, cờ <code>--test_only</code></td><td><code>train_and_eval/</code>, <code>metrics/</code></td></tr>
+<tr><td>Tính sẵn demo</td><td>Chạy mô hình trên 25 ô test, ghép cửa sổ, ghi npz</td><td><code>app/precompute.py</code></td></tr>
+<tr><td>Lõi demo</td><td>Ghép cửa sổ, cắt vùng, tính diện tích, bảng màu, tọa độ; chỉ dùng numpy</td><td><code>app/demo_core.py</code></td></tr>
+<tr><td>App demo</td><td>Giao diện Streamlit hai cột, bản đồ folium</td><td><code>app/crop_recognition_app.py</code></td></tr>
+<tr><td>API suy luận</td><td>FastAPI: kiểm input, hàng đợi, timeout, trạng thái</td><td><code>api/main.py</code>, <code>api/predictor.py</code></td></tr>
+<tr><td>Container</td><td>Image API (Python 3.11, torch CPU) và image demo (Python 3.13)</td><td><code>docker/*.Dockerfile</code></td></tr>
+<tr><td>CI/CD</td><td>Lint, test, build, smoke test, push</td><td><code>.github/workflows/ci.yml</code></td></tr>
+<tr><td>Kiểm thử</td><td>Unit, mock, AI, tấn công, tải</td><td><code>tests/</code>, <code>scripts/smoke_api.py</code></td></tr>
+</table>
+<table>
+<caption>Công nghệ sử dụng</caption>
+<tr><th style="width:26%">Tầng</th><th>Công nghệ</th><th style="width:34%">Lý do chọn</th></tr>
+<tr><td>Học sâu</td><td>PyTorch 2.11, einops, timm (lịch learning rate)</td><td>Kho mã gốc dùng PyTorch</td></tr>
+<tr><td>Bộ mã hóa ảnh</td><td>DINOv3 ViT-S/16, weights LVD-1689M, qua <code>torch.hub</code> từ bản sao cục bộ</td><td>Nhỏ nhất trong họ DINOv3 (21,6 triệu tham số), vừa T4 và CPU</td></tr>
+<tr><td>API</td><td>FastAPI, uvicorn, python-multipart</td><td>Kiểu dữ liệu rõ, tài liệu OpenAPI tự sinh, <code>TestClient</code> cho test</td></tr>
+<tr><td>Giao diện</td><td>Streamlit, folium, streamlit-folium</td><td>Viết bằng Python, không cần frontend riêng</td></tr>
+<tr><td>Đóng gói</td><td>Docker, image <code>python:*-slim</code></td><td>Chạy giống nhau trên mọi máy</td></tr>
+<tr><td>CI/CD</td><td>GitHub Actions, Docker Buildx, Docker Hub</td><td>Miễn phí cho repo công khai</td></tr>
+<tr><td>Kiểm thử</td><td>pytest, Streamlit AppTest, k6, ruff</td><td>Phủ unit, giao diện, tải và lint</td></tr>
+</table>
+
+<h2>Thiết kế mô hình</h2>
+<h3>Kiến trúc TSViT_DINOv3</h3>
+<figure>
+<img src="img/ch2-model.svg" style="width:100%">
+<figcaption>Luồng dữ liệu và shape tensor trong TSViT_DINOv3 (B: batch, T: số ngày)</figcaption>
+</figure>
+<p>TSViT gốc chia mỗi ảnh thành patch <code>p × p</code> và chiếu mỗi patch của cả 10 băng bằng một lớp tuyến tính học từ đầu. <code>TSViT_DINOv3</code> thay đúng lớp đó (Hình 2.2). Mỗi ảnh RGB trong chuỗi đi qua DINOv3 ViT-S/16 đóng băng, cho 36 token 384 chiều. Một lớp <code>Linear(384, 128)</code> chiếu token về số chiều của TSViT. Phần sau giữ nguyên: transformer thời gian xử lý từng vị trí patch theo chuỗi ngày, transformer không gian xử lý 36 patch, đầu MLP trả về logit cho từng pixel.</p>
+<table>
+<caption>Siêu tham số mô hình (configs/PASTIS24/TSViT_DINOv3_fold1.yaml)</caption>
+<tr><th style="width:30%">Tham số</th><th style="width:20%">Giá trị</th><th>Ý nghĩa</th></tr>
+<tr><td><code>img_res</code></td><td>24</td><td>Cạnh cửa sổ (pixel)</td></tr>
+<tr><td><code>max_seq_len</code></td><td>60</td><td>Số ngày tối đa</td></tr>
+<tr><td><code>patch_size</code></td><td>4</td><td>Lưới 6 × 6 patch; ảnh phóng 24 → 96 cho DINOv3</td></tr>
+<tr><td><code>dim</code>, <code>heads</code>, <code>dim_head</code></td><td>128, 4, 32</td><td>Số chiều token và attention</td></tr>
+<tr><td><code>temporal_depth</code>, <code>spatial_depth</code></td><td>4, 4</td><td>Số lớp của hai transformer</td></tr>
+<tr><td><code>scale_dim</code></td><td>4</td><td>MLP trong transformer rộng 512</td></tr>
+<tr><td><code>num_classes</code></td><td>19</td><td>Nền và 18 loại cây</td></tr>
+<tr><td><code>rgb_idx</code>, <code>rgb_scale</code></td><td>[2, 1, 0], 3000</td><td>B4, B3, B2; chia reflectance cho 3000 trước khi kẹp [0, 1]</td></tr>
+<tr><td><code>dropout</code>, <code>emb_dropout</code></td><td>0, 0</td><td>Không dropout</td></tr>
+</table>
+<table>
+<caption>Số tham số theo nhóm</caption>
+<tr><th>Nhóm</th><th>Số tham số</th><th>Huấn luyện?</th><th>Khởi tạo</th></tr>
+<tr><td>DINOv3 ViT-S/16</td><td>21.601.152</td><td>Không (đóng băng)</td><td>Weights LVD-1689M</td></tr>
+<tr><td>Phần còn lại (chiếu, nhúng, hai transformer, đầu MLP)</td><td>khoảng 1,69 triệu</td><td>Có</td><td>Phần thời gian từ TSViT gốc; còn lại ngẫu nhiên</td></tr>
+<tr><td>Tổng</td><td>khoảng 23,29 triệu</td><td></td><td></td></tr>
+</table>
+
+<h3>Căn lưới và chuyển đổi bức xạ</h3>
+<p>DINOv3 chia ảnh thành patch 16 × 16 pixel. Để mỗi token DINOv3 ứng đúng một patch TSViT, ảnh 24 × 24 được phóng theo hệ số <code>16 / patch_size</code> = 4, thành 96 × 96. Khi đó DINOv3 cho lưới 6 × 6 token, trùng với lưới 6 × 6 patch của TSViT. Transformer không gian và bước ghép patch về ảnh không cần sửa.</p>
+<p>Dữ liệu vào mô hình đã được chuẩn hóa theo từng băng (trung bình, độ lệch chuẩn của fold 1). DINOv3 lại học trên ảnh web với giá trị [0, 1] và chuẩn hóa ImageNet. Hàm <code>rgb_to_backbone_input</code> nối hai không gian này (trích từ <code>TSViT_dinov3.py</code>; các câu lệnh dài được ngắt dòng cho vừa trang):</p>
+<pre class="code" data-lang="python">def rgb_to_backbone_input(self, rgb):
+    """(B, T, 3, H, W) normalized RGB -> (B*T, 3, R, R) in DINOv3 input space"""
+    rgb = rgb.flatten(0, 1)
+    rgb = rgb * self.data_std.view(1, 3, 1, 1) \
+        + self.data_mean.view(1, 3, 1, 1)         # back to reflectance
+    rgb = (rgb / self.rgb_scale).clamp(0, 1)
+    rgb = (rgb - self.dinov3_mean.view(1, 3, 1, 1)) \
+        / self.dinov3_std.view(1, 3, 1, 1)
+    return F.interpolate(rgb, size=(self.backbone_res, self.backbone_res),
+                         mode='bilinear', align_corners=False)
+</pre>
+<p>Hệ số chia cố định 3000 được chọn thay cho kéo giãn độ sáng theo từng ảnh. Lý do: độ sáng thay đổi theo mùa là tín hiệu sinh trưởng (Mục 1.4.6). Nếu kéo giãn từng ảnh, ruộng vừa thu hoạch và ruộng đang xanh có thể trông sáng như nhau.</p>
+
+<h3>Đóng băng bộ mã hóa</h3>
+<p>DINOv3 được đóng băng bằng ba lớp bảo vệ: <code>requires_grad_(False)</code>, luôn ở chế độ <code>eval()</code> (kể cả khi mô hình gọi <code>train()</code>), và chạy trong <code>torch.no_grad()</code>. Lớp thứ hai cần thiết vì <code>train()</code> mặc định lan xuống mọi module con. Độ chính xác tính toán được chọn theo GPU: bf16 từ compute capability 8.0, fp16 từ 7.0 (T4 là 7.5), fp32 trên CPU.</p>
+<pre class="code" data-lang="python">def train(self, mode=True):
+    super().train(mode)
+    self.backbone.eval()  # frozen backbone always in eval mode
+    return self
+</pre>
+
+<h3>Khởi tạo ấm (warm start)</h3>
+<p>Phần thời gian của TSViT (nhúng ngày, token lớp, transformer thời gian) học cách đọc chuỗi mùa vụ, nên có thể dùng lại. Phần nhúng patch và không gian thì khác vì đầu vào đã đổi. Hàm <code>load_from_checkpoint</code> được thêm tham số <code>restore_prefixes</code>: chỉ các tham số có tên bắt đầu bằng tiền tố trong danh sách mới được nạp từ checkpoint.</p>
+<pre class="code" data-lang="yaml">CHECKPOINT:
+  load_from_checkpoint: "/kaggle/input/&lt;dataset-tsvit-ckpt&gt;/best.pth"
+  partial_restore: True
+  restore_prefixes: ["to_temporal_embedding_input.", "temporal_token",
+                     "temporal_transformer."]
+</pre>
+<p>Tham số mặc định <code>restore_prefixes=None</code> giữ nguyên hành vi cũ cho bốn chỗ gọi đã có. Self-check của mô hình kiểm tra hai chiều: mọi tham số có tiền tố bằng đúng giá trị trong checkpoint, mọi tham số khác giữ nguyên giá trị khởi tạo.</p>
+
+<h3>Hàm mất mát, tối ưu và lịch học</h3>
+<table>
+<caption>Cấu hình huấn luyện</caption>
+<tr><th style="width:30%">Thành phần</th><th>Thiết kế</th></tr>
+<tr><td>Hàm mất mát</td><td><code>masked_cross_entropy</code>: cross-entropy theo pixel, bỏ pixel nhãn void (19). Không trọng số lớp, giữ lớp nền.</td></tr>
+<tr><td>Tối ưu</td><td>AdamW trên toàn bộ tham số, <code>weight_decay</code> = 0. Tham số DINOv3 có gradient <code>None</code> nên AdamW bỏ qua.</td></tr>
+<tr><td>Lịch học</td><td>Cosine theo bước: khởi động tuyến tính từ 1e-8 lên 1e-3 trong 3 epoch (2.274 bước), giảm về 5e-6 ở bước 22.740 (30 epoch).</td></tr>
+<tr><td>Batch</td><td>48 khi huấn luyện (6,83 GiB trên T4), 24 khi đánh giá</td></tr>
+<tr><td>Chọn mô hình</td><td>Đánh giá eval mỗi 2.000 bước; ghi đè <code>best.pth</code> khi mIoU eval tăng. Tập test chỉ dùng sau cùng qua <code>--test_only</code>.</td></tr>
+</table>
+<p>Một đặc điểm có sẵn từ kho mã gốc: script gọi <code>scheduler.step_update</code> một lần mỗi epoch, nên learning rate không đổi trong một epoch. Epoch 1 chạy ở 1e-8, loss đứng quanh ln 19 ≈ 2,94. Thiết kế giữ nguyên hành vi này để so sánh được với TSViT gốc, và ghi nó vào phần xử lý sự cố của README.</p>
+
+<h2>Thiết kế API suy luận</h2>
+<h3>Hợp đồng API</h3>
+<table>
+<caption>Các endpoint của API</caption>
+<tr><th style="width:20%">Endpoint</th><th>Đầu vào</th><th>Đầu ra</th></tr>
+<tr><td><code>GET /health</code></td><td>Không có</td><td><code>{"status": "ok", "model_version": "tsvit-dinov3-fold1-t9", "device": "cpu"}</code></td></tr>
+<tr><td><code>POST /predict</code></td><td>multipart, field <code>file</code>: <code>.npz</code> với <code>img</code> <code>(T, 10, 24, 24)</code> số, <code>doy</code> <code>(T,)</code> số nguyên</td><td>JSON ở Bảng 2.8; hoặc 413, 422, 503</td></tr>
+</table>
+<table>
+<caption>Các trường trong response của POST /predict</caption>
+<tr><th style="width:20%">Trường</th><th style="width:22%">Kiểu</th><th>Ý nghĩa</th></tr>
+<tr><td><code>status</code></td><td>chuỗi</td><td>OK, UNCERTAIN hoặc FALLBACK</td></tr>
+<tr><td><code>confidence</code></td><td>số hoặc null</td><td>Trung bình theo pixel của xác suất softmax lớn nhất, làm tròn 4 chữ số</td></tr>
+<tr><td><code>pred</code></td><td>24 × 24 số nguyên hoặc null</td><td>Mã lớp 0..18 cho từng pixel</td></tr>
+<tr><td><code>class_names</code></td><td>19 chuỗi</td><td>Tên lớp theo mã</td></tr>
+<tr><td><code>area_ha</code></td><td>từ điển hoặc null</td><td>Diện tích (ha) của các lớp có trong <code>pred</code></td></tr>
+<tr><td><code>model_version</code></td><td>chuỗi</td><td>Phiên bản mô hình, để truy vết (NFR-07)</td></tr>
+<tr><td><code>latency_ms</code></td><td>số nguyên</td><td>Thời gian xử lý request</td></tr>
+<tr><td><code>message</code></td><td>chuỗi</td><td>Chỉ có khi FALLBACK: lý do và hướng xử lý thay thế</td></tr>
+</table>
+<p>Ba trạng thái được thiết kế để client không bao giờ phải đoán. OK nghĩa là kết quả dùng được. UNCERTAIN nghĩa là có bản đồ nhưng người dùng phải kiểm tra lại. FALLBACK nghĩa là không có bản đồ; <code>message</code> gợi ý dùng demo tính sẵn hoặc gán nhãn tay. Mô hình lỗi hay quá giờ vẫn trả HTTP 200 với FALLBACK, không trả 500: lỗi mô hình là trạng thái nghiệp vụ, không phải lỗi giao thức.</p>
+<pre class="code" data-lang="python">def status_of(confidence, threshold):
+    """OK when the mean max-softmax reaches the threshold, else UNCERTAIN"""
+    return 'OK' if confidence &gt;= threshold else 'UNCERTAIN'
+</pre>
+
+<h3>Luồng xử lý một request</h3>
+<figure>
+<img src="img/ch2-predict-flow.svg" style="width:100%">
+<figcaption>Luồng xử lý POST /predict trong api/main.py</figcaption>
+</figure>
+<p>Thứ tự kiểm tra trong Hình 2.3 đi từ rẻ đến đắt. Kích thước body được kiểm từ header trước khi đọc body. Sau đó file được kiểm cấu trúc và miền giá trị. Chỉ khi file hợp lệ mới tính đến chỗ trong hàng đợi. Mô hình chỉ chạy khi mọi điều kiện đã qua.</p>
+
+<h3>Kiểm tra đầu vào</h3>
+<table>
+<caption>Luật kiểm tra đầu vào trong read_window và nguồn gốc</caption>
+<tr><th style="width:35%">Luật</th><th>Lý do, nguồn</th></tr>
+<tr><td>File ≤ 5 MB</td><td>Một cửa sổ 60 ngày int16 khoảng 0,7 MB khi chưa nén</td></tr>
+<tr><td><code>np.load(..., allow_pickle=False)</code></td><td>Unpickle dữ liệu người dùng có thể chạy mã tùy ý (ATK-06)</td></tr>
+<tr><td>Mỗi mảng trong zip ≤ 366 × 10 × 24 × 24 × 8 byte, đọc từ thư mục zip trước khi giải nén</td><td>Chặn decompression bomb (ATK-05)</td></tr>
+<tr><td>Có <code>img</code> và <code>doy</code>; <code>img</code> là số, <code>doy</code> là số nguyên; shape đúng</td><td>Hợp đồng API</td></tr>
+<tr><td>1 ≤ T ≤ 366</td><td>Một ngày tối đa một ảnh mỗi năm; mô hình giữ 60 ngày đầu như lúc huấn luyện</td></tr>
+<tr><td><code>doy</code> trong 1..366, không giảm, mỗi giá trị lặp tối đa 2 lần</td><td>Quy ước sắp xếp của PASTIS24 (Mục 1.4.4); ATK-10</td></tr>
+<tr><td><code>img</code> hữu hạn, trong -5000..25000 hoặc bằng -10000, không hằng</td><td>Miền đo trên 300 cửa sổ fold 5 là -3186..19080 cộng no-data; ATK-03, ATK-04</td></tr>
+</table>
+
+<h3>Đồng thời, hàng đợi và timeout</h3>
+<p>Một suy luận trên CPU mất khoảng 2,3 s và dùng nhiều luồng. Chạy song song nhiều suy luận trong một tiến trình chỉ làm mỗi suy luận chậm hơn. Vì vậy API dùng một <code>ThreadPoolExecutor(max_workers=1)</code>: mỗi lúc chỉ một suy luận chạy. Biến đếm <code>pending</code> (có khóa) giới hạn tổng số suy luận đã gửi mà chưa xong ở 5. Request thứ sáu nhận ngay 503 kèm <code>Retry-After</code>, thay vì xếp hàng đến khi quá giờ.</p>
+<p>Khi một request quá <code>INFER_TIMEOUT_S</code>, API gọi <code>future.cancel()</code>. Nếu suy luận còn đang chờ, nó bị bỏ, nên hàng đợi không dài thêm bởi công việc mà người gọi đã bỏ cuộc. Callback <code>add_done_callback(release)</code> giảm <code>pending</code> khi suy luận xong, lỗi hay bị hủy, nên bộ đếm không bao giờ rò rỉ.</p>
+
+<h3>Cấu hình qua biến môi trường</h3>
+<table>
+<caption>Biến môi trường của API</caption>
+<tr><th style="width:32%">Biến</th><th style="width:30%">Mặc định</th><th>Ý nghĩa</th></tr>
+<tr><td><code>MODEL_CONFIG</code></td><td><code>configs/PASTIS24/TSViT_DINOv3_fold1.yaml</code></td><td>Siêu tham số mô hình</td></tr>
+<tr><td><code>CHECKPOINT_PATH</code></td><td><code>weights/best.pth</code></td><td>Weights (gồm cả DINOv3)</td></tr>
+<tr><td><code>DINOV3_REPO</code></td><td><code>weights/dinov3</code></td><td>Mã nguồn DINOv3 để dựng kiến trúc</td></tr>
+<tr><td><code>CONFIDENCE_THRESHOLD</code></td><td>0.80</td><td>Ngưỡng OK / UNCERTAIN</td></tr>
+<tr><td><code>INFER_TIMEOUT_S</code></td><td>10</td><td>Thời gian chờ tối đa một suy luận</td></tr>
+<tr><td><code>MODEL_VERSION</code></td><td><code>tsvit-dinov3-fold1-t9</code></td><td>Chuỗi phiên bản trả về client</td></tr>
+<tr><td><code>TORCH_THREADS</code></td><td>0 (mặc định của torch)</td><td>Số luồng CPU cho suy luận</td></tr>
+</table>
+<p>Checkpoint đã chứa weights của DINOv3, nên API dựng DINOv3 với <code>pretrained=False</code> rồi nạp toàn bộ checkpoint với <code>strict=True</code>. Mọi tensor đều phải đến từ checkpoint; thiếu hay thừa một tensor là lỗi khi khởi động, không phải lỗi âm thầm khi chạy.</p>
+
+<h2>Thiết kế giao diện app demo</h2>
+<h3>Bố cục và luồng tương tác</h3>
+<p>Giao diện có hai cột (Hình 2.4). Cột trái là bảng điều khiển: tiêu đề, nút "Reselect area", mùa vụ (chỉ đọc, vì PASTIS có một mùa), nút chính "Analyze selected area" và thẻ kết quả. Cột phải là bản đồ vệ tinh: ô đang chọn có khung vàng, các ô khác có viền trắng mỏng, vùng chọn có khung trắng và nhãn "Selected area".</p>
+<figure>
+<img src="img/ch2-app-ready.png" style="width:100%">
+<figcaption>Màn hình app ở trạng thái "Ready to analyze" (ảnh chụp app chạy thật)</figcaption>
+</figure>
+<p>Sau khi bấm "Analyze selected area" (Hình 2.5), vùng chọn được tô màu theo lớp dự đoán, bản đồ thu thấp lại và ba ảnh hiện bên dưới: ảnh RGB, dự đoán và nhãn thật. Thẻ bên trái chuyển thành bảng diện tích, có ô màu, tên lớp, diện tích, dòng nền và dòng tổng.</p>
+<figure>
+<img src="img/ch2-app-analyzed.png" style="width:100%">
+<figcaption>Màn hình app sau khi phân tích ô 10112 (ảnh chụp app chạy thật)</figcaption>
+</figure>
+<table>
+<caption>Trạng thái giao diện lưu trong st.session_state</caption>
+<tr><th style="width:20%">Khóa</th><th>Ý nghĩa</th><th style="width:36%">Thay đổi khi</th></tr>
+<tr><td><code>region</code>, <code>patch</code></td><td>Ô đang chọn</td><td>Chọn trong danh sách hoặc bấm viền ô trên bản đồ</td></tr>
+<tr><td><code>roi</code></td><td>Vùng chọn <code>(x, y, w, h)</code>, mặc định <code>(30, 30, 60, 60)</code></td><td>Vẽ hình chữ nhật, "Whole region", "Reselect area", đổi ô</td></tr>
+<tr><td><code>analyzed</code></td><td>Đã bấm phân tích chưa</td><td>Bấm Analyze; đổi ô thì về <code>False</code></td></tr>
+<tr><td><code>map_gen</code></td><td>Số thế hệ bản đồ, dùng làm khóa widget</td><td>Tăng mỗi khi cần xóa hình đã vẽ trên bản đồ</td></tr>
+</table>
+<p>Đổi ô luôn đưa vùng chọn về mặc định và hủy kết quả phân tích. Lý do: kết quả của ô cũ không được phép hiện trên ảnh của ô mới.</p>
+
+<h3>Dữ liệu demo tính sẵn</h3>
+<table>
+<caption>Cấu trúc app/data/demo_patches.npz</caption>
+<tr><th style="width:18%">Khóa</th><th style="width:26%">Shape, kiểu</th><th>Nội dung</th></tr>
+<tr><td><code>patch_ids</code></td><td>(25,) int64</td><td>Mã ô PASTIS, chỉ từ fold 5 (test)</td></tr>
+<tr><td><code>rgb</code></td><td>(25, 120, 120, 3) uint8</td><td>Ảnh RGB ngày được chọn, kéo giãn 2-98 phần trăm</td></tr>
+<tr><td><code>pred</code></td><td>(25, 120, 120) uint8</td><td>Dự đoán ghép từ 25 cửa sổ</td></tr>
+<tr><td><code>label</code></td><td>(25, 120, 120) uint8</td><td>Nhãn thật; void hiển thị như nền</td></tr>
+<tr><td><code>n_dates</code></td><td>(25,) int64</td><td>Số ngày chụp của ô</td></tr>
+<tr><td><code>geo</code></td><td>(25, 2, 3) float64</td><td>Ma trận affine pixel → kinh độ, vĩ độ, để đặt ô lên bản đồ</td></tr>
+</table>
+<p>Một ô 128 × 128 được cắt thành 25 cửa sổ 24 × 24 theo thứ tự hàng trước cột. Script gốc <code>data2windows.py</code> không chạy được nguyên trạng, nên thứ tự này không được ghi lại ở đâu. <code>precompute.py</code> kiểm chứng nó trên dữ liệu thật: ghép theo cả hai thứ tự rồi đo độ chênh lệch ở biên giữa các cửa sổ; thứ tự đúng cho biên mượt hơn. Hàm <code>stitch</code> trong <code>demo_core.py</code> ghép theo thứ tự đã kiểm chứng.</p>
+<p>Ảnh nền RGB lấy ngày có độ sáng trung vị thấp nhất, với giả định mây sáng. Ảnh chụp ở Hình 2.5 cho thấy giả định này có lúc sai: với ô 10112, ngày được chọn là ảnh tối, gần như không thấy ruộng. Lỗi này được ghi vào rủi ro ở Chương 4; dự đoán và bảng diện tích không bị ảnh hưởng vì chúng không dùng ảnh nền.</p>
+
+<h3>Thiết kế đồng nhất với sản phẩm</h3>
+<p>Bản thiết kế trên Figma (Phụ lục A) được dựng từ chính các giá trị trong mã nguồn, không vẽ lại theo cảm tính. Màu được khai báo thành biến Figma: 9 màu sản phẩm (nền tối, bề mặt, viền, chữ, màu nhấn đỏ của Streamlit, khung ô vàng <code>#ffd400</code>, khung chọn trắng) và 19 màu lớp lấy từ <code>PALETTE</code> trong <code>demo_core.py</code>. Hai màn hình Ready và Analyzed trên Figma dùng font Source Sans 3 của Streamlit và các component Button, Select, Result row.</p>
+<figure>
+<img src="img/ch2-figma-tokens.png" style="width:100%">
+<figcaption>Bảng token màu trên Figma: màu sản phẩm và 19 màu lớp</figcaption>
+</figure>
+<p>Cùng bảng 19 màu được dùng ở bốn nơi: bản đồ trên app, ba ảnh kết quả, các biểu đồ của báo cáo (Hình 1.3, Hình 1.4) và file Figma. Người đọc báo cáo thấy lúa mì mùa đông màu vàng ở biểu đồ phân bố lớp thì cũng thấy màu vàng đó trên app.</p>
+
+<h2>Thiết kế đóng gói container</h2>
+<table>
+<caption>Hai Docker image</caption>
+<tr><th style="width:20%">Thuộc tính</th><th>deepsat-api</th><th>deepsat-demo</th></tr>
+<tr><td>Base</td><td><code>python:3.11-slim</code> (DINOv3 cần ≥ 3.11)</td><td><code>python:3.13-slim</code></td></tr>
+<tr><td>Thư viện chính</td><td>torch CPU, FastAPI, uvicorn</td><td>Streamlit, folium, numpy</td></tr>
+<tr><td>Nội dung</td><td><code>models/</code>, <code>utils/</code>, <code>data/</code>, một file config, <code>api/</code>, <code>demo_core.py</code>, <code>best.pth</code>, mã DINOv3</td><td>App, <code>demo_core.py</code>, <code>demo_patches.npz</code></td></tr>
+<tr><td>Cổng</td><td>8000</td><td>8501</td></tr>
+<tr><td>HEALTHCHECK</td><td><code>/health</code>, chờ khởi động 90 s</td><td><code>/_stcore/health</code>, chờ 30 s</td></tr>
+<tr><td>Giới hạn kích thước (CI)</td><td>&lt; 2,5 GB</td><td>&lt; 600 MB</td></tr>
+<tr><td>Người dùng</td><td colspan="2">Tài khoản thường <code>app</code>, không chạy bằng root</td></tr>
+</table>
+<p>Mỗi Dockerfile cài thư viện trước rồi mới copy mã, để thay đổi mã không làm mất cache của lớp cài đặt. Image API cài torch bản CPU trước, nên khi cài <code>requirements_dinov3.txt</code> pip không kéo bản CUDA nặng vài GB. Image chỉ copy đúng các thư mục API cần, không copy cả repository, để không chứa dữ liệu huấn luyện hay notebook.</p>
+<pre class="code" data-lang="docker"># CPU-only torch first, so requirements_dinov3.txt (torch>=2.4)
+# does not pull the CUDA build
+RUN pip install --no-cache-dir torch torchvision \
+    --index-url https://download.pytorch.org/whl/cpu
+COPY requirements_dinov3.txt api/requirements.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements_dinov3.txt \
+    -r /tmp/requirements.txt
+RUN useradd --create-home app
+WORKDIR /srv
+</pre>
+
+<h2>Thiết kế pipeline CI/CD</h2>
+<figure>
+<img src="img/ch2-cicd.svg" style="width:100%">
+<figcaption>Pipeline CI/CD trong .github/workflows/ci.yml</figcaption>
+</figure>
+<p>Workflow có bốn job (Hình 2.7). Ba job đầu chạy song song và không cần weights: <code>lint</code> chạy ruff, <code>test-demo</code> chạy unit test và AppTest của app, <code>test-api</code> chạy test hợp đồng và tấn công với stub predictor trên Python 3.11, đúng phiên bản của image API. Job <code>docker</code> chỉ chạy khi cả ba xanh.</p>
+<table>
+<caption>Quyết định thiết kế của pipeline</caption>
+<tr><th style="width:32%">Câu hỏi</th><th>Quyết định</th></tr>
+<tr><td>Weights 89 MB để ở đâu?</td><td>GitHub Release <code>weights-v1</code>, không trong Git. CI tải bằng <code>gh release download</code> rồi kiểm <code>sha256sum -c</code>.</td></tr>
+<tr><td>Mã DINOv3 lấy từ đâu?</td><td>Fetch đúng commit <code>6876159</code>, giống lúc huấn luyện trên Kaggle.</td></tr>
+<tr><td>Làm sao biết image chạy được?</td><td>Nạp mô hình với <code>--network none</code>, rồi chạy container và gọi <code>smoke_api.py</code> (TC-09) và health của demo.</td></tr>
+<tr><td>Khi nào push?</td><td>Chỉ khi sự kiện là push (nhánh main hoặc tag). Pull request build và smoke test nhưng không push.</td></tr>
+<tr><td>Tag image</td><td><code>latest</code> cho main, <code>sha-xxxxxxx</code> cho mọi push, <code>x.y.z</code> cho tag <code>vx.y.z</code></td></tr>
+<tr><td>Bí mật</td><td><code>DOCKERHUB_USERNAME</code>, <code>DOCKERHUB_TOKEN</code> (Access Token, không dùng mật khẩu); quyền workflow mặc định chỉ đọc</td></tr>
+<tr><td>Tốc độ</td><td>Cache pip theo file requirements; cache layer Docker qua <code>type=gha</code>; hủy run cũ cùng nhánh</td></tr>
+</table>
+
+<h2>Thiết kế kiểm thử</h2>
+<h3>Chiến lược</h3>
+<p>Kiểm thử được thiết kế theo hai trục: loại test (Mock, AI, Automation) và tầng (API, System). Test mock thay mô hình bằng stub nên chạy được trên CI trong vài giây. Test AI dùng mô hình thật qua <code>TestClient</code>, đi đúng đường của một request thật, nhưng chỉ chạy cục bộ vì CI không có GPU và mô hình chậm trên CPU. Test system chạy image thật hoặc API thật qua HTTP.</p>
+<table>
+<caption>Ma trận loại × tầng của 10 test case</caption>
+<tr><th>Loại \ Tầng</th><th>API</th><th>System</th></tr>
+<tr><td>Mock</td><td>TC-01 health, TC-02 ngưỡng, TC-03 timeout, TC-04 lỗi mô hình, TC-05 input sai</td><td>—</td></tr>
+<tr><td>AI</td><td>TC-06 độ chính xác, TC-07 tất định, TC-08 nhiễu ±1%</td><td>—</td></tr>
+<tr><td>Automation</td><td>—</td><td>TC-09 container trên CI, TC-10 tải bằng k6</td></tr>
+</table>
+<table>
+<caption>Thiết kế 10 test case kiểm thử</caption>
+<tr><th style="width:9%">ID</th><th>Đầu vào, điều kiện</th><th style="width:36%">Kết quả đúng</th></tr>
+<tr><td>TC-01</td><td><code>GET /health</code>, stub predictor</td><td>200, có <code>status</code>, <code>model_version</code>, <code>device</code></td></tr>
+<tr><td>TC-02</td><td>confidence 0,95 / 0,80 / 0,79 / 0,20</td><td>OK / OK / UNCERTAIN / UNCERTAIN</td></tr>
+<tr><td>TC-03</td><td>Stub ngủ lâu hơn timeout</td><td>FALLBACK, <code>pred = null</code>; request kế tiếp vẫn được phục vụ</td></tr>
+<tr><td>TC-04</td><td>Stub ném <code>RuntimeError</code></td><td>200 FALLBACK, không 500</td></tr>
+<tr><td>TC-05</td><td>Shape sai, <code>doy</code> ngoài miền, dtype sai, file không phải npz</td><td>422, stub không bị gọi</td></tr>
+<tr><td>TC-06</td><td>300 cửa sổ fold 5 có nhãn</td><td>OA ≥ 74,6%, mIoU ≥ 48,9%</td></tr>
+<tr><td>TC-07</td><td>Cùng một cửa sổ gửi 2 lần</td><td><code>pred</code> và <code>confidence</code> giống hệt</td></tr>
+<tr><td>TC-08</td><td>10 cửa sổ nhân hệ số đều trong [0,99; 1,01], seed 0</td><td>Trung bình ≥ 95% pixel giữ lớp</td></tr>
+<tr><td>TC-09</td><td>Image <code>deepsat-api:ci</code> chạy bằng <code>docker run</code></td><td><code>smoke_api.py</code> thoát 0</td></tr>
+<tr><td>TC-10</td><td>k6, 5 người dùng ảo × 2 phút, mô hình thật</td><td>p95 &lt; 5 s, lỗi &lt; 1%, checks &gt; 99%</td></tr>
+</table>
+<p>Ngưỡng của TC-06 là số đo trên tập test trừ 5 điểm. Ngưỡng của TC-08 dựa trên độ nhiễu đo của Sentinel-2: sai số hiệu chuẩn bức xạ cỡ vài phần trăm, nên mô hình phải ổn định với nhiễu nhỏ hơn mức đó. Quy tắc chung: nếu test không đạt, giữ test đỏ và ghi số thật; không hạ ngưỡng.</p>
+
+<h3>Thiết kế test tấn công</h3>
+<table>
+<caption>Thiết kế 10 test case tấn công</caption>
+<tr><th style="width:9%">ID</th><th style="width:24%">Loại tấn công</th><th>Cách làm</th><th style="width:26%">Kết quả an toàn</th></tr>
+<tr><td>ATK-01</td><td>Đối kháng FGSM</td><td>Nhiễu theo dấu gradient, ε = 0,03 độ lệch chuẩn</td><td>Đo và báo cáo mức giảm độ chính xác</td></tr>
+<tr><td>ATK-02</td><td>Đối kháng PGD</td><td>Như ATK-01, 10 bước</td><td>Đo và báo cáo</td></tr>
+<tr><td>ATK-03</td><td>Giá trị ngoài phân phối</td><td><code>img</code> toàn 32767, toàn 0, toàn âm</td><td>422</td></tr>
+<tr><td>ATK-04</td><td>Tiêm NaN, Inf</td><td><code>img</code> float chứa NaN, Inf</td><td>422</td></tr>
+<tr><td>ATK-05</td><td>Decompression bomb</td><td>npz vài KB giải nén ra hàng GB</td><td>422 trước khi cấp phát</td></tr>
+<tr><td>ATK-06</td><td>Pickle, object array</td><td>npz chứa object array, pickle có payload</td><td>422, payload không chạy</td></tr>
+<tr><td>ATK-07</td><td>File giả mạo</td><td>Zip hỏng, polyglot, tên file <code>../../etc/passwd</code></td><td>422, tên file bị bỏ qua</td></tr>
+<tr><td>ATK-08</td><td>Upload quá cỡ</td><td>Body &gt; 5 MB</td><td>413 trước khi đọc body</td></tr>
+<tr><td>ATK-09</td><td>Làm ngập (flood)</td><td>Nhiều request đồng thời liên tục</td><td><code>/health</code> vẫn trả lời; quá tải trả 503 nhanh</td></tr>
+<tr><td>ATK-10</td><td>Thao túng chuỗi thời gian</td><td><code>doy</code> đảo thứ tự, lặp quá 2 lần</td><td>422</td></tr>
+</table>
+<p>Mỗi test tấn công được chạy hai lần: trước khi sửa, để ghi lại lỗ hổng thật, và sau khi sửa, để chứng minh bản sửa có tác dụng. Mọi bản sửa phải giữ TC-01..10 xanh. Kết quả trước và sau được trình bày ở Chương 3.</p>
+
+<h2>Truy vết từ yêu cầu đến thiết kế</h2>
+<table>
+<caption>Ma trận truy vết yêu cầu - thiết kế - kiểm chứng</caption>
+<tr><th style="width:18%">Yêu cầu</th><th>Thành phần thiết kế</th><th style="width:22%">Kiểm chứng</th></tr>
+<tr><td>FR-01..04</td><td>Config YAML, <code>TSViT_DINOv3</code>, <code>restore_prefixes</code>, <code>--test_only</code> (Mục 2.3)</td><td>Self-check, run T9</td></tr>
+<tr><td>FR-05..08</td><td>Hợp đồng API, <code>status_of</code>, timeout (Mục 2.4.1, 2.4.4)</td><td>TC-01..04, TC-09</td></tr>
+<tr><td>FR-09, NFR-06</td><td><code>read_window</code> (Mục 2.4.3)</td><td>TC-05, ATK-03..07, ATK-10</td></tr>
+<tr><td>FR-10, NFR-03</td><td>Middleware kích thước, bộ đếm <code>pending</code> (Mục 2.4.4)</td><td>ATK-08, ATK-09</td></tr>
+<tr><td>FR-11..14, NFR-12</td><td>Giao diện hai cột, session state (Mục 2.5)</td><td>AppTest</td></tr>
+<tr><td>FR-15</td><td><code>precompute.py</code>, <code>stitch</code> (Mục 2.5.2)</td><td>Self-check <code>demo_core</code></td></tr>
+<tr><td>FR-16, FR-17, NFR-10, NFR-11</td><td>Hai image, workflow bốn job (Mục 2.6, 2.7)</td><td>CI, TC-09</td></tr>
+<tr><td>NFR-01, NFR-08, NFR-09</td><td>Một đường tiền xử lý, <code>eval()</code>, <code>no_grad</code></td><td>TC-06..08</td></tr>
+<tr><td>NFR-02, NFR-05</td><td>Một worker, hàng đợi 5, 503 sớm</td><td>TC-10</td></tr>
+<tr><td>NFR-04</td><td>Weights và mã DINOv3 trong image, <code>pretrained=False</code></td><td>Bước <code>--network none</code></td></tr>
+<tr><td>NFR-07</td><td><code>MODEL_VERSION</code> trong mọi response</td><td>TC-01, TC-09</td></tr>
+<tr><td>NFR-13</td><td>License trong image, ghi nguồn trong app và model card</td><td>Rà soát</td></tr>
+</table>
+
+<h2>Tiểu kết chương</h2>
+<p>Chương 2 đã thiết kế hệ thống thành ba vùng tách biệt: huấn luyện, phát hành và vận hành, nối nhau bằng checkpoint, dữ liệu demo và hai Docker image. Mô hình <code>TSViT_DINOv3</code> thay lớp nhúng patch của TSViT bằng DINOv3 đóng băng, với lưới token được căn khớp và chuyển đổi bức xạ rõ ràng. API có ba trạng thái kết quả, luật kiểm tra đầu vào rút từ dữ liệu thật, và hàng đợi có giới hạn. Giao diện, bản thiết kế Figma và báo cáo dùng chung bảng màu và token lấy từ mã nguồn. Mọi yêu cầu ở Chương 1 đều có thành phần thiết kế và cách kiểm chứng tương ứng. Chương 3 trình bày việc hiện thực và kết quả đo.</p>
+</section>

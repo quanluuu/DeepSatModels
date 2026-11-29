@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 HERE = Path(__file__).parent
-MAX_CODE = 95
+MAX_CODE = 80    # 9pt Consolas fits 83 characters in the code box, so no line ever wraps
 PRIVATE = re.compile(r'@gmail\.com|[A-Z]:\\Users|ghp_\w{10,}|dckr_pat_|hf_\w{20,}', re.I)
 FIG_CAP = re.compile(r'^Hình [A-Z0-9]+\.\d+: ')
 TAB_CAP = re.compile(r'^Bảng [A-Z0-9]+\.\d+: ')
@@ -20,6 +20,7 @@ class _Scan(HTMLParser):
         self.cap = None      # buffer while inside <figcaption>/<caption>
         self.table = None
         self.code = None     # buffer while inside <pre class="code">
+        self.in_ln = False   # inside <span class="ln">: a line number, not code
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -31,6 +32,8 @@ class _Scan(HTMLParser):
             self.table = {'caption': None}
         elif tag == 'pre' and 'code' in (a.get('class') or '').split():
             self.code = []
+        elif tag == 'span' and a.get('class') == 'ln':
+            self.in_ln = True
         elif tag == 'img':
             if self.fig is None:
                 self.problems.append(f'img {a.get("src")} has no figure caption')
@@ -38,6 +41,8 @@ class _Scan(HTMLParser):
                 self.problems.append(f'img {a.get("src")} sets width and height (stretch)')
 
     def handle_endtag(self, tag):
+        if tag == 'span':
+            self.in_ln = False
         if tag == 'figcaption' and self.cap is not None:
             if self.fig is not None:
                 self.fig['caption'] = ''.join(self.cap).strip()
@@ -64,7 +69,7 @@ class _Scan(HTMLParser):
         self.text.append(data)
         if self.cap is not None:
             self.cap.append(data)
-        if self.code is not None:
+        if self.code is not None and not self.in_ln:
             self.code.append(data)
 
 

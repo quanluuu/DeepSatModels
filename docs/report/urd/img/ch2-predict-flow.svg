@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560" font-family="Arial, Helvetica, sans-serif" font-size="12">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect width="900" height="560" fill="#ffffff"/>
+  <g stroke="#333" stroke-width="1.2">
+    <rect x="300" y="10" width="300" height="36" rx="18" fill="#fff4cc"/>
+    <polygon points="450,66 600,96 450,126 300,96" fill="#ffffff"/>
+    <rect x="300" y="146" width="300" height="70" rx="6" fill="#ffffff"/>
+    <polygon points="450,236 600,266 450,296 300,266" fill="#ffffff"/>
+    <rect x="300" y="316" width="300" height="44" rx="6" fill="#dbe8f5"/>
+    <polygon points="450,380 600,410 450,440 300,410" fill="#ffffff"/>
+    <rect x="300" y="460" width="300" height="44" rx="6" fill="#dbe8f5"/>
+    <rect x="300" y="520" width="300" height="34" rx="17" fill="#e3f4e8"/>
+    <rect x="660" y="78" width="220" height="36" rx="6" fill="#fde2e1"/>
+    <rect x="660" y="163" width="220" height="36" rx="6" fill="#fde2e1"/>
+    <rect x="660" y="248" width="220" height="36" rx="6" fill="#fde2e1"/>
+    <rect x="20" y="392" width="230" height="36" rx="6" fill="#fde2e1"/>
+    <rect x="20" y="452" width="230" height="60" rx="6" fill="#fff4cc"/>
+  </g>
+  <g fill="#111" text-anchor="middle">
+    <text x="450" y="33" font-weight="bold">POST /predict (multipart, field file)</text>
+    <text x="450" y="93" font-weight="bold">Content-Length</text><text x="450" y="108">&gt; 5 MB + 64 KB?</text>
+    <text x="450" y="166" font-weight="bold">read_window(raw)</text>
+    <text x="450" y="182">np.load(allow_pickle=False), kích thước thành viên zip,</text>
+    <text x="450" y="196">key, dtype, shape, T ≤ 366, doy 1..366 không giảm,</text>
+    <text x="450" y="210">ngày lặp ≤ 2, hữu hạn, miền -5000..25000 hoặc -10000</text>
+    <text x="450" y="263" font-weight="bold">pending ≥ 5?</text><text x="450" y="279">(1 đang chạy + 4 chờ)</text>
+    <text x="450" y="343" font-weight="bold">pool.submit(predictor.predict) · pending += 1</text>
+    <text x="450" y="407" font-weight="bold">Xong trong</text><text x="450" y="422">INFER_TIMEOUT_S = 10 s?</text>
+    <text x="450" y="479" font-weight="bold">confidence ≥ 0,80 → OK, ngược lại UNCERTAIN</text>
+    <text x="450" y="495">pred 24×24, area_ha, model_version</text>
+    <text x="450" y="542" font-weight="bold">200 JSON + latency_ms</text>
+    <text x="770" y="101" font-weight="bold">413 request larger than 5 MB</text>
+    <text x="770" y="186" font-weight="bold">422 detail (mô hình không chạy)</text>
+    <text x="770" y="271" font-weight="bold">503 + Retry-After: 10</text>
+    <text x="135" y="415" font-weight="bold">future.cancel() nếu còn chờ</text>
+    <text x="135" y="474" font-weight="bold">200 JSON, status FALLBACK</text>
+    <text x="135" y="490">pred = null, confidence = null</text>
+    <text x="135" y="505">message: timed out / failed</text>
+  </g>
+  <g stroke="#333" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M450 46V64"/>
+    <path d="M600 96H658"/>
+    <path d="M450 126V144"/>
+    <path d="M600 181H658"/>
+    <path d="M450 216V234"/>
+    <path d="M600 266H658"/>
+    <path d="M450 296V314"/>
+    <path d="M450 360V378"/>
+    <path d="M300 410H252"/>
+    <path d="M135 428V450"/>
+    <path d="M450 440V458"/>
+    <path d="M450 504V518"/>
+    <path d="M250 482C280 482 280 537 298 537"/>
+  </g>
+  <g font-size="11" fill="#555" font-style="italic">
+    <text x="610" y="90">có</text><text x="458" y="139">không</text>
+    <text x="610" y="175">lỗi</text><text x="458" y="229">hợp lệ</text>
+    <text x="610" y="260">có</text><text x="458" y="309">không</text>
+    <text x="262" y="403">không</text><text x="458" y="453">có</text>
+  </g>
+</svg>

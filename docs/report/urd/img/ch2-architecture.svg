@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600" font-family="Arial, Helvetica, sans-serif" font-size="12">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect width="900" height="600" fill="#ffffff"/>
+  <!-- zones -->
+  <g fill="none" stroke-width="1.5" stroke-dasharray="6 4">
+    <rect x="10" y="10" width="280" height="250" rx="8" stroke="#8a6d00"/>
+    <rect x="310" y="10" width="580" height="250" rx="8" stroke="#1f4e79"/>
+    <rect x="10" y="280" width="880" height="310" rx="8" stroke="#1a7f37"/>
+  </g>
+  <g font-weight="bold" font-size="13">
+    <text x="22" y="32" fill="#8a6d00">1. Huấn luyện (Kaggle, Tesla T4)</text>
+    <text x="322" y="32" fill="#1f4e79">2. Mã nguồn và phát hành (GitHub)</text>
+    <text x="22" y="302" fill="#1a7f37">3. Vận hành (máy bất kỳ có Docker, CPU)</text>
+  </g>
+  <!-- boxes -->
+  <g stroke="#333" stroke-width="1.2">
+    <rect x="30" y="50" width="240" height="44" rx="6" fill="#fff4cc"/>
+    <rect x="30" y="118" width="240" height="56" rx="6" fill="#fff4cc"/>
+    <rect x="30" y="198" width="110" height="44" rx="6" fill="#fff4cc"/>
+    <rect x="160" y="198" width="110" height="44" rx="6" fill="#fff4cc"/>
+
+    <rect x="330" y="50" width="170" height="56" rx="6" fill="#dbe8f5"/>
+    <rect x="330" y="130" width="170" height="44" rx="6" fill="#dbe8f5"/>
+    <rect x="330" y="198" width="170" height="44" rx="6" fill="#dbe8f5"/>
+    <rect x="530" y="50" width="340" height="124" rx="6" fill="#dbe8f5"/>
+    <rect x="690" y="198" width="180" height="44" rx="6" fill="#dbe8f5"/>
+
+    <rect x="30" y="330" width="160" height="60" rx="6" fill="#e3f4e8"/>
+    <rect x="30" y="480" width="160" height="60" rx="6" fill="#e3f4e8"/>
+    <rect x="250" y="320" width="400" height="120" rx="6" fill="#e3f4e8"/>
+    <rect x="250" y="470" width="400" height="100" rx="6" fill="#e3f4e8"/>
+    <rect x="700" y="340" width="170" height="80" rx="6" fill="#e3f4e8"/>
+    <rect x="700" y="480" width="170" height="60" rx="6" fill="#e3f4e8"/>
+  </g>
+  <g fill="#ffffff" stroke="#555">
+    <rect x="265" y="350" width="110" height="74" rx="4"/>
+    <rect x="390" y="350" width="110" height="74" rx="4"/>
+    <rect x="515" y="350" width="120" height="74" rx="4"/>
+    <rect x="265" y="500" width="180" height="56" rx="4"/>
+    <rect x="460" y="500" width="175" height="56" rx="4"/>
+  </g>
+  <g fill="#111" text-anchor="middle">
+    <text x="150" y="70" font-weight="bold">PASTIS24</text><text x="150" y="86">60.825 cửa sổ 24×24, fold 1-5</text>
+    <text x="150" y="138" font-weight="bold">segmentation_training_transf.py</text>
+    <text x="150" y="154">TSViT_DINOv3, 30 epoch (run T9)</text><text x="150" y="168">--test_only trên fold 5</text>
+    <text x="85" y="218" font-weight="bold">best.pth</text><text x="85" y="234">89 MB</text>
+    <text x="215" y="218" font-weight="bold">precompute.py</text><text x="215" y="234">25 ô test</text>
+
+    <text x="415" y="72" font-weight="bold">Repository</text><text x="415" y="88">quanluuu/DeepSatModels</text><text x="415" y="101">code + demo_patches.npz</text>
+    <text x="415" y="150" font-weight="bold">Release weights-v1</text><text x="415" y="166">best.pth + SHA256SUMS</text>
+    <text x="415" y="218" font-weight="bold">facebookresearch/dinov3</text><text x="415" y="234">commit 6876159</text>
+    <text x="700" y="72" font-weight="bold">GitHub Actions: ci.yml</text>
+    <text x="700" y="94">lint (ruff) · test-demo · test-api</text>
+    <text x="700" y="114">docker: tải weights, kiểm SHA256, build 2 image</text>
+    <text x="700" y="134">kiểm kích thước · nạp model không mạng</text>
+    <text x="700" y="154">smoke test API và demo · push khi là push</text>
+    <text x="780" y="218" font-weight="bold">Docker Hub</text><text x="780" y="234">deepsat-api · deepsat-demo</text>
+
+    <text x="110" y="355" font-weight="bold">Client / phần mềm</text><text x="110" y="373">POST /predict (.npz)</text>
+    <text x="110" y="505" font-weight="bold">Trình duyệt</text><text x="110" y="523">http://host:8501</text>
+    <text x="450" y="340" font-weight="bold">Container deepsat-api (FastAPI, uvicorn, :8000)</text>
+    <text x="320" y="372" font-weight="bold">read_window</text><text x="320" y="388">kiểm input</text><text x="320" y="404">422 / 413</text>
+    <text x="445" y="372" font-weight="bold">Hàng đợi</text><text x="445" y="388">1 chạy + 4 chờ</text><text x="445" y="404">503 khi đầy</text>
+    <text x="575" y="372" font-weight="bold">Predictor</text><text x="575" y="388">TSViT_DINOv3 CPU</text><text x="575" y="404">timeout 10 s</text>
+    <text x="450" y="490" font-weight="bold">Container deepsat-demo (Streamlit, :8501)</text>
+    <text x="355" y="522" font-weight="bold">crop_recognition_app.py</text><text x="355" y="540">giao diện 2 cột</text>
+    <text x="547" y="522" font-weight="bold">demo_patches.npz</text><text x="547" y="540">dự đoán tính sẵn</text>
+    <text x="785" y="368" font-weight="bold">JSON</text><text x="785" y="386">status OK / UNCERTAIN</text><text x="785" y="402">/ FALLBACK, pred, ha</text>
+    <text x="785" y="505" font-weight="bold">Esri World Imagery</text><text x="785" y="523">ảnh nền bản đồ</text>
+  </g>
+  <!-- arrows -->
+  <g stroke="#333" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M150 94V116"/>
+    <path d="M90 174V196"/>
+    <path d="M140 220H158"/>
+    <path d="M270 220C300 220 300 100 328 90"/>
+    <path d="M85 242V252H298C314 252 314 160 328 160"/>
+    <path d="M500 78H528"/>
+    <path d="M500 152H528"/>
+    <path d="M500 220C515 220 515 170 528 168"/>
+    <path d="M780 174V196"/>
+    <path d="M190 360H263"/>
+    <path d="M375 387H388"/>
+    <path d="M500 387H513"/>
+    <path d="M650 380H698"/>
+    <path d="M190 510H248"/>
+    <path d="M650 520H698"/>
+    <path d="M445 556H460"/>
+    <path d="M840 242C860 300 680 290 660 318"/>
+    <path d="M820 242C860 470 680 460 660 468"/>
+  </g>
+  <g fill="#555" font-size="11" font-style="italic">
+    <text x="672" y="300">docker pull</text>
+  </g>
+</svg>

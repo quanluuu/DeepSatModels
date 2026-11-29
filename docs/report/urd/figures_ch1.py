@@ -83,8 +83,8 @@ def time_series(z):
     save(fig, 'ch1-time-series.png')
 
 
-def ndvi(z, n=3000, classes=(1, 2, 3, 4, 5, 7)):
-    """mean NDVI per class over the season, on n evenly spaced windows"""
+def ndvi_sums(z, n=3000, classes=range(19)):
+    """per class: NDVI summed per day of year and pixel count, on n evenly spaced windows"""
     names = [x for x in z.namelist() if x.endswith('.pickle')][::max(1, 60825 // n)]
     tot = {c: np.zeros(367) for c in classes}
     cnt = {c: np.zeros(367) for c in classes}
@@ -100,29 +100,86 @@ def ndvi(z, n=3000, classes=(1, 2, 3, 4, 5, 7)):
             if n.any():
                 np.add.at(tot[c], doy, (v * m).sum(axis=(1, 2)))
                 np.add.at(cnt[c], doy, n)
-    # data2windows.py sorts frames by day of year, so autumn 2018 and autumn 2019 share one calendar axis
+    return tot, cnt, len(names)
+
+
+TICKS = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+
+
+def curve(tot, cnt, c):
+    """smoothed mean NDVI of class c on the calendar axis (data2windows.py mixes autumn 2018 and 2019 by day of year)"""
     order = np.arange(1, 367)
+    ok = cnt[c][order] > 0
+    x = np.arange(len(order))[ok]
+    y = np.convolve(tot[c][order][ok] / cnt[c][order][ok], np.ones(5) / 5, mode='same')
+    return x[2:-2], y[2:-2]
+
+
+def ndvi(tot, cnt, classes=(1, 2, 3, 4, 5, 7)):
     fig, ax = plt.subplots(figsize=(6.3, 3.4))
     for c in classes:
-        ok = cnt[c][order] > 0
-        x = np.arange(len(order))[ok]
-        y = tot[c][order][ok] / cnt[c][order][ok]
-        y = np.convolve(y, np.ones(5) / 5, mode='same')
-        ax.plot(x[2:-2], y[2:-2], color=PALETTE[c] / 255, linewidth=2, label=CLASS_NAMES[c],
+        ax.plot(*curve(tot, cnt, c), color=PALETTE[c] / 255, linewidth=2, label=CLASS_NAMES[c],
                 linestyle='--' if c in (3, 7) else '-')   # spring crops dashed: not colour alone
-    ticks = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
-    ax.set_xticks(ticks, MONTHS)
+    ax.set_xticks(TICKS, MONTHS)
     ax.set_ylabel('NDVI trung bình')
     ax.legend(fontsize=9, frameon=False, ncol=3, loc='upper left')
     grid(ax)
     save(fig, 'ch1-ndvi.png')
-    return len(names)
+
+
+def ndvi_all(tot, cnt):
+    """small multiples: every crop class against background (grey) on the same axes"""
+    fig, axs = plt.subplots(6, 3, figsize=(6.6, 9.2), sharex=True, sharey=True)
+    bx, by = curve(tot, cnt, 0)
+    for c, ax in zip(range(1, 19), axs.flat):
+        ax.plot(bx, by, color='#b0b4ba', linewidth=1)
+        ax.plot(*curve(tot, cnt, c), color=PALETTE[c] / 255, linewidth=1.8)
+        ax.set_title(f'{c}. {CLASS_NAMES[c]}', fontsize=8.5)
+        ax.set_ylim(0, 0.9)
+        grid(ax)
+    for ax in axs[-1]:
+        ax.set_xticks(TICKS[::2], MONTHS[::2], fontsize=7.5)
+    for ax in axs[:, 0]:
+        ax.tick_params(axis='y', labelsize=7.5)
+    fig.supylabel('NDVI trung bình', fontsize=10)
+    fig.tight_layout()
+    save(fig, 'ch1-ndvi-all.png')
+
+
+def tile_calendar(extra):
+    """acquisition dates of each tile (one date list per tile, shared by all its windows)"""
+    fig, ax = plt.subplots(figsize=(6.4, 2.2))
+    for k, (tile, lst) in enumerate(sorted(extra['tile_dates'].items())):
+        doy = lst[0]['doy']
+        ax.scatter(np.array(doy) - 1, [k] * len(doy), s=14, color=ACCENT, linewidths=0)
+        ax.text(367, k, f'T = {len(doy)}', va='center', fontsize=9, color=INK)
+    ax.set_yticks(range(4), [f'Vùng {t}' for t in sorted(extra['tile_dates'])])
+    ax.set_xticks(TICKS, MONTHS), ax.set_xlim(-5, 395), ax.set_ylim(-0.6, 3.6)
+    grid(ax, 'x')
+    save(fig, 'ch1-tile-calendar.png')
+
+
+def bright_months(extra):
+    share = [extra['month_bright_share'][str(m)] * 100 for m in range(1, 13)]
+    fig, ax = plt.subplots(figsize=(6.3, 2.6))
+    ax.bar(MONTHS, share, color=ACCENT, width=0.6)
+    for x, v in enumerate(share):
+        ax.text(x, v + 0.5, f'{v:.1f}', ha='center', fontsize=9, color=INK)
+    ax.set_ylabel('% ảnh sáng'), ax.set_ylim(0, 35)
+    grid(ax)
+    save(fig, 'ch1-bright-months.png')
 
 
 if __name__ == '__main__':
     IMG.mkdir(exist_ok=True)
+    EXTRA = json.loads((HERE / 'data/pastis_extra.json').read_text(encoding='utf-8'))
+    tile_calendar(EXTRA)
+    bright_months(EXTRA)
     class_distribution()
     months()
     z = zipfile.ZipFile(sys.argv[1])
     time_series(z)
-    print('ndvi windows:', ndvi(z))
+    tot, cnt, n = ndvi_sums(z)
+    ndvi(tot, cnt)
+    ndvi_all(tot, cnt)
+    print('ndvi windows:', n)

@@ -35,3 +35,21 @@ def test_summary_shares():
     out = ps.summary(s)
     assert out['class_share'][2] == 0.5
     assert out['band_mean'][0] == 100.0 and out['band_std'][0] == 0.0
+
+
+xs = importlib.util.spec_from_file_location('pastis_extra', Path(__file__).parents[1] / 'docs/report/urd/pastis_extra.py')
+px = importlib.util.module_from_spec(xs)
+xs.loader.exec_module(px)
+
+
+def test_extra_accumulate_by_fold_and_tile():
+    s = px.new_stats()
+    a = sample(4, 2)
+    a['img'][0, 0, 0, 0] = -10000                     # one no-data value
+    a['img'][1, :3] = 3000                            # frame 1: bright RGB, a cloud proxy hit
+    px.accumulate(s, a, fold=5, tile='1')
+    px.accumulate(s, sample(4, 3), fold=1, tile='2')
+    assert s['fold_pixels'][5][2] == 576 and s['fold_pixels'][1][3] == 576
+    assert s['nodata'] == 1 and s['values'] == 2 * 4 * 10 * 576
+    assert s['bright_frames'] == 1 and s['frames'] == 8
+    assert s['tile_doys']['1'] == {(1, 11, 21, 31): 1}

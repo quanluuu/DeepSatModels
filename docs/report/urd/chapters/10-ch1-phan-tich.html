@@ -15,7 +15,7 @@
 </table>
 
 <h3>Vì sao cần chuỗi thời gian</h3>
-<p>Ảnh một ngày chỉ cho biết màu của ruộng tại ngày đó. Vào tháng 5, lúa mì mùa đông và lúa mạch mùa đông đều xanh và rất giống nhau. Điểm khác nằm ở thời điểm: lúa mạch chín và được thu hoạch sớm hơn lúa mì vài tuần. Ngô và hướng dương gieo vào mùa xuân, nên ruộng của chúng trống trong suốt mùa đông. Mô hình cần thấy cả mùa vụ để học được những khác biệt này. Mục 1.4 đo trực tiếp các khác biệt đó bằng chỉ số NDVI trên dữ liệu PASTIS24.</p>
+<p>Ảnh một ngày chỉ cho biết màu của ruộng tại ngày đó. Vào tháng 5, lúa mì mùa đông và lúa mạch mùa đông đều xanh và rất giống nhau. Điểm khác nằm ở thời điểm: lúa mạch chín và được thu hoạch sớm hơn lúa mì vài tuần. Ngô và hướng dương gieo vào mùa xuân, nên ruộng của chúng trống trong suốt mùa đông. Mô hình cần thấy cả mùa vụ để học được những khác biệt này. [[sec-data]] đo trực tiếp các khác biệt đó bằng chỉ số NDVI trên dữ liệu PASTIS24.</p>
 
 <h3>Thách thức</h3>
 <ul>
@@ -26,10 +26,49 @@
 <li><b>Tài nguyên.</b> Người dùng mục tiêu không có GPU. Suy luận phải chạy được trên CPU trong thời gian chấp nhận được.</li>
 </ul>
 
+<h3>Ảnh vệ tinh Sentinel-2</h3>
+<p>Sentinel-2 là cặp vệ tinh quan sát Trái Đất của chương trình Copernicus (Liên minh châu Âu và Cơ quan Vũ trụ châu Âu). Sentinel-2A được phóng năm 2015, Sentinel-2B năm 2017. Hai vệ tinh bay cùng quỹ đạo đồng bộ Mặt Trời ở độ cao khoảng 786 km, lệch pha nhau 180°, nên cùng một điểm ở xích đạo được chụp lại sau 5 ngày; ở vĩ độ của Pháp, các vệt quét chồng lên nhau nên tần suất còn cao hơn. Mỗi vệ tinh mang cảm biến đa phổ MSI, chụp dải rộng 290 km với 13 băng phổ.</p>
+<table>
+<caption data-ref="s2bands">Mười băng Sentinel-2 có trong PASTIS24</caption>
+<tr><th style="width:12%">Băng</th><th style="width:18%">Bước sóng trung tâm</th><th style="width:14%">Độ phân giải</th><th>Ý nghĩa với thực vật</th></tr>
+<tr><td>B2</td><td>490 nm</td><td>10 m</td><td>Lam; nhạy với khí quyển và mây</td></tr>
+<tr><td>B3</td><td>560 nm</td><td>10 m</td><td>Lục; đỉnh phản xạ nhỏ của lá xanh</td></tr>
+<tr><td>B4</td><td>665 nm</td><td>10 m</td><td>Đỏ; diệp lục hấp thụ mạnh</td></tr>
+<tr><td>B5</td><td>705 nm</td><td>20 m</td><td>Rìa đỏ (red edge) 1; nhạy với hàm lượng diệp lục</td></tr>
+<tr><td>B6</td><td>740 nm</td><td>20 m</td><td>Rìa đỏ 2</td></tr>
+<tr><td>B7</td><td>783 nm</td><td>20 m</td><td>Rìa đỏ 3</td></tr>
+<tr><td>B8</td><td>842 nm</td><td>10 m</td><td>Hồng ngoại gần (NIR); lá khỏe phản xạ mạnh</td></tr>
+<tr><td>B8A</td><td>865 nm</td><td>20 m</td><td>NIR hẹp</td></tr>
+<tr><td>B11</td><td>1610 nm</td><td>20 m</td><td>Hồng ngoại sóng ngắn (SWIR) 1; nhạy với nước trong lá và đất</td></tr>
+<tr><td>B12</td><td>2190 nm</td><td>20 m</td><td>SWIR 2; phân biệt đất trống và tàn dư cây trồng</td></tr>
+</table>
+<p>Ba băng còn lại (B1 ở 443 nm, B9 ở 945 nm và B10 ở 1375 nm, độ phân giải 60 m) dùng cho hiệu chỉnh khí quyển và phát hiện mây, nên PASTIS không giữ lại. Các băng 20 m được nội suy lên lưới 10 m, nên mọi băng trong một cửa sổ 24 × 24 đều cùng lưới pixel. [[s2bands]] cũng giải thích một giới hạn của <code>TSViT_DINOv3</code>: ba băng mà DINOv3 nhìn thấy (B2, B3, B4) đều thuộc dải nhìn thấy, trong khi các băng mang nhiều thông tin về thực vật nhất là rìa đỏ, NIR và SWIR.</p>
+
+<h3>Chỉ số thực vật NDVI và mùa vụ</h3>
+<p>Lá xanh hấp thụ mạnh ánh sáng đỏ để quang hợp và phản xạ mạnh hồng ngoại gần do cấu trúc tế bào. Chỉ số NDVI (Normalized Difference Vegetation Index) tận dụng sự tương phản đó:</p>
+<p style="text-align:center;text-indent:0"><i>NDVI</i> = (ρ<sub>B8</sub> − ρ<sub>B4</sub>) / (ρ<sub>B8</sub> + ρ<sub>B4</sub>)</p>
+<p>trong đó ρ là reflectance. NDVI nằm trong khoảng −1 đến 1: nước và mây cho giá trị âm hoặc gần 0, đất trống khoảng 0,1-0,2, cây trồng phát triển mạnh trên 0,6. Chuỗi NDVI theo thời gian của một thửa ruộng vẽ ra chu kỳ sinh trưởng: gieo, nảy mầm, phát triển, trổ, chín, thu hoạch. Các loại cây khác nhau có chu kỳ lệch nhau về thời điểm và độ dài, đây là cơ sở để phân biệt chúng ([[sec-ndvi]]). Báo cáo dùng NDVI để phân tích dữ liệu; mô hình không dùng NDVI trực tiếp mà tự học đặc trưng từ các băng.</p>
+
+<h3>Phân đoạn ngữ nghĩa và các thước đo</h3>
+<p>Phân đoạn ngữ nghĩa gán một nhãn lớp cho mỗi pixel, khác với phân loại ảnh (một nhãn cho cả ảnh) và phát hiện đối tượng (hộp bao quanh vật thể). Với ảnh vệ tinh nông nghiệp, mỗi thửa ruộng là một vùng pixel liền nhau cùng nhãn. PASTIS có cả nhãn panoptic (phân biệt từng thửa); đề tài chỉ dùng nhãn ngữ nghĩa.</p>
+<p>Gọi <i>C</i> là ma trận nhầm lẫn, <i>C<sub>ij</sub></i> là số pixel có lớp thật <i>i</i> được dự đoán là <i>j</i>, với <i>K</i> = 19 lớp và đã bỏ pixel void. Các thước đo được dùng trong báo cáo:</p>
+<table>
+<caption>Định nghĩa các thước đo đánh giá</caption>
+<tr><th style="width:24%">Thước đo</th><th style="width:40%">Công thức</th><th>Ý nghĩa</th></tr>
+<tr><td>OA (accuracy micro)</td><td>Σ<sub>i</sub> C<sub>ii</sub> / Σ<sub>i,j</sub> C<sub>ij</sub></td><td>Tỉ lệ pixel đúng; bị chi phối bởi lớp nhiều pixel</td></tr>
+<tr><td>IoU của lớp k</td><td>TP<sub>k</sub> / (TP<sub>k</sub> + FP<sub>k</sub> + FN<sub>k</sub>)</td><td>Phần giao trên phần hợp giữa vùng dự đoán và vùng thật của lớp k</td></tr>
+<tr><td>mIoU (IoU macro)</td><td>(1/K) Σ<sub>k</sub> IoU<sub>k</sub></td><td>Mọi lớp có trọng số như nhau; thước đo chính của PASTIS</td></tr>
+<tr><td>IoU micro</td><td>Σ TP / (Σ TP + Σ FP + Σ FN)</td><td>IoU tính gộp mọi lớp</td></tr>
+<tr><td>Precision, recall của lớp k</td><td>TP<sub>k</sub>/(TP<sub>k</sub>+FP<sub>k</sub>), TP<sub>k</sub>/(TP<sub>k</sub>+FN<sub>k</sub>)</td><td>Độ đúng của dự đoán, độ phủ của lớp thật</td></tr>
+<tr><td>F1</td><td>2 · P · R / (P + R)</td><td>Trung bình điều hòa của precision và recall</td></tr>
+<tr><td>Accuracy macro</td><td>(1/K) Σ<sub>k</sub> recall<sub>k</sub></td><td>Recall trung bình theo lớp</td></tr>
+</table>
+<p>Với TP<sub>k</sub> = C<sub>kk</sub>, FP<sub>k</sub> = Σ<sub>i≠k</sub> C<sub>ik</sub> và FN<sub>k</sub> = Σ<sub>j≠k</sub> C<sub>kj</sub>. Khi gộp mọi lớp (micro), tổng FP bằng tổng FN vì mỗi pixel sai vừa là FP của lớp được đoán vừa là FN của lớp thật. Do đó precision micro, recall micro, F1 micro và OA bằng nhau; log huấn luyện ở Chương 3 in ra đúng như vậy (ví dụ 0,7955 cho cả bốn chỉ số trên tập test). Vì mất cân bằng lớp ([[sec-classes]]), báo cáo luôn đi kèm OA với mIoU.</p>
+
 <h2>Hiện trạng và giải pháp liên quan</h2>
 <h3>Các hướng tiếp cận</h3>
 <table>
-<caption>So sánh các hướng tiếp cận lập bản đồ cây trồng</caption>
+<caption data-ref="approaches">So sánh các hướng tiếp cận lập bản đồ cây trồng</caption>
 <tr><th style="width:24%">Hướng</th><th>Ưu điểm</th><th>Hạn chế</th></tr>
 <tr><td>Khảo sát thực địa, khai báo của nông dân</td><td>Chính xác ở mức thửa</td><td>Tốn công, chậm, không phủ toàn bộ diện tích</td></tr>
 <tr><td>Phân loại theo ảnh đơn (Random Forest, CNN 2D)</td><td>Đơn giản, nhanh</td><td>Không dùng được thông tin mùa vụ, nhầm các loại cây cùng màu</td></tr>
@@ -38,7 +77,17 @@
 <tr><td>Attention theo thời gian (U-TAE)</td><td>Chính xác cao trên PASTIS (OA 83,2%, mIoU 63,1%)</td><td>Kiến trúc phức tạp hơn</td></tr>
 <tr><td>Transformer thời gian - không gian (TSViT)</td><td>Chính xác nhất trong các mô hình được so sánh trong kho mã (OA 83,6%, mIoU 65,9%, 1,657 triệu tham số)</td><td>Nhúng patch tuyến tính học từ đầu trên tập dữ liệu nhỏ</td></tr>
 </table>
-<p>Số liệu U-TAE và TSViT ở Bảng 1.2 là số do tác giả TSViT công bố trong <code>README_TSVIT.md</code>, trung bình trên 5 fold. Dự án này không chạy lại các số đó.</p>
+<p>Số liệu U-TAE và TSViT ở [[approaches]] là số do tác giả TSViT công bố trong <code>README_TSVIT.md</code>, trung bình trên 5 fold. Dự án này không chạy lại các số đó.</p>
+
+<h3>Cơ chế của các mô hình chuỗi ảnh</h3>
+<p>Các mô hình ở [[approaches]] khác nhau ở cách chúng kết hợp hai chiều thông tin: không gian (pixel nào cạnh pixel nào) và thời gian (ảnh nào trước ảnh nào). Hiểu cơ chế giúp giải thích lựa chọn TSViT làm nền.</p>
+<ul>
+<li><b>ConvLSTM, ConvGRU.</b> Mạng hồi quy đọc chuỗi ảnh lần lượt từng ngày. Ở mỗi bước, các cổng (gate) quyết định giữ bao nhiêu trạng thái cũ và nhận bao nhiêu thông tin mới; phép nhân ma trận của LSTM được thay bằng tích chập để giữ cấu trúc không gian. Nhược điểm: phải xử lý tuần tự T bước, khó song song, và thông tin của các ngày đầu mùa phai dần khi chuỗi dài.</li>
+<li><b>UNet3D.</b> Coi chuỗi ảnh như một khối ba chiều (thời gian × cao × rộng) và tích chập 3D trên khối đó. Học được mẫu không gian - thời gian cục bộ, nhưng cần chuỗi có độ dài cố định và trục thời gian đều, trong khi ngày chụp của PASTIS không đều và khác nhau giữa các vùng ([[calendar]]).</li>
+<li><b>U-TAE.</b> Mã hóa không gian từng ảnh bằng U-Net, rồi gộp theo thời gian bằng attention: mỗi vị trí học một bộ trọng số cho các ngày, nên ngày mây có thể nhận trọng số thấp. Đây là mô hình chuẩn của bài báo PASTIS.</li>
+<li><b>TSViT.</b> Chia mỗi ảnh thành patch, biến mỗi patch của mỗi ngày thành một token, rồi dùng transformer hai giai đoạn: trước hết theo thời gian (mỗi vị trí patch nhìn toàn bộ chuỗi ngày của nó), sau đó theo không gian (các patch nhìn nhau). Thứ tự "thời gian trước, không gian sau" phù hợp với dữ liệu nông nghiệp: thông tin phân biệt cây trồng nằm chủ yếu ở chuỗi thời gian (Mục [[sec-ndvi:n]]). TSViT còn dùng 19 token lớp riêng cho mỗi vị trí, mỗi token học đặc trưng của một lớp.</li>
+</ul>
+<p>Đề tài chọn TSViT vì ba lý do: chính xác nhất trong các mô hình có sẵn trong kho mã, xử lý được chuỗi có độ dài và ngày chụp khác nhau nhờ nhúng ngày trong năm, và chỉ có 1,66 triệu tham số. Điểm yếu mà đề tài nhắm tới là lớp nhúng patch: một lớp tuyến tính học từ đầu trên 36.375 cửa sổ huấn luyện. Giả thuyết là một bộ mã hóa ảnh đã học trên dữ liệu lớn sẽ cho đặc trưng không gian tốt hơn.</p>
 
 <h3>Kho mã DeepSatModels gốc</h3>
 <p>Dự án bắt đầu từ kho mã DeepSatModels của Michail Tarasiou, đi kèm hai bài báo TSViT (CVPR 2023) và CSCL (IEEE TGRS 2022). Kho mã gốc có sẵn các thành phần sau:</p>
@@ -72,9 +121,42 @@
 <tr><td>Người vận hành</td><td>Chạy service, theo dõi tình trạng, cập nhật phiên bản</td><td>Docker</td><td><code>/health</code>, Docker Hub</td></tr>
 <tr><td>Giảng viên (bên liên quan)</td><td>Đánh giá quy trình và kết quả</td><td>—</td><td>Báo cáo, GitHub</td></tr>
 </table>
+<h3>Chân dung người dùng</h3>
+<p>Ba chân dung (persona) dưới đây đại diện cho ba nhóm người dùng chính. Mỗi chân dung tóm tắt nhu cầu, trở ngại hiện tại và điều họ cần thấy để tin vào hệ thống.</p>
+<table>
+<caption>Chân dung người dùng nghiên cứu nông nghiệp</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Vai trò</td><td>Sinh viên năm cuối ngành nông học, làm khóa luận về cơ cấu cây trồng một vùng</td></tr>
+<tr><td>Mục tiêu</td><td>Có bản đồ cây trồng và diện tích từng loại để đưa vào khóa luận</td></tr>
+<tr><td>Kỹ năng</td><td>Dùng thành thạo trình duyệt và bảng tính; không lập trình; laptop không có GPU</td></tr>
+<tr><td>Trở ngại hiện tại</td><td>Bản đồ chính thức không công bố chi tiết; khảo sát thực địa tốn thời gian; mã nghiên cứu cần Python và GPU</td></tr>
+<tr><td>Cần thấy để tin</td><td>Ảnh vệ tinh thật của vùng; bản đồ đặt cạnh nhãn thật; tổng diện tích khớp với diện tích vùng chọn</td></tr>
+<tr><td>Kênh</td><td>App demo trong trình duyệt</td></tr>
+</table>
+<table>
+<caption>Chân dung nhà phát triển tích hợp</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Vai trò</td><td>Kỹ sư phần mềm xây hệ thống quản lý nông trại, muốn thêm chức năng nhận dạng cây trồng</td></tr>
+<tr><td>Mục tiêu</td><td>Gọi mô hình như một dịch vụ, không phải hiểu học sâu</td></tr>
+<tr><td>Kỹ năng</td><td>HTTP, JSON, Docker; không quen PyTorch</td></tr>
+<tr><td>Trở ngại hiện tại</td><td>Mô hình nghiên cứu không có API; không biết khi nào kết quả sai; cài môi trường khó</td></tr>
+<tr><td>Cần thấy để tin</td><td>Hợp đồng API rõ; trạng thái OK / UNCERTAIN / FALLBACK; lỗi input có thông báo cụ thể; phiên bản mô hình trong mọi response</td></tr>
+<tr><td>Kênh</td><td>Docker image <code>quanluuu/deepsat-api</code></td></tr>
+</table>
+<table>
+<caption>Chân dung nhà nghiên cứu học máy</caption>
+<tr><th style="width:24%">Mục</th><th>Nội dung</th></tr>
+<tr><td>Vai trò</td><td>Học viên cao học thử nghiệm mô hình mới cho chuỗi ảnh vệ tinh</td></tr>
+<tr><td>Mục tiêu</td><td>Huấn luyện, so sánh với TSViT gốc, tái lập kết quả</td></tr>
+<tr><td>Kỹ năng</td><td>Python, PyTorch; dùng Kaggle hoặc GPU của phòng thí nghiệm</td></tr>
+<tr><td>Trở ngại hiện tại</td><td>Script gốc không đánh giá được tập test; đường dẫn cứng; thiếu ghi chép thí nghiệm</td></tr>
+<tr><td>Cần thấy để tin</td><td>Config YAML đầy đủ; số đo trên tập test; log huấn luyện; commit DINOv3 cố định</td></tr>
+<tr><td>Kênh</td><td>Repository GitHub, Kaggle</td></tr>
+</table>
+<p>Hành trình điển hình của người dùng nghiên cứu: mở link app (không cài đặt) → nhìn thấy ảnh vệ tinh và khung vùng mặc định → chọn ô có vùng quan tâm → kéo hình chữ nhật → bấm Analyze → đọc bảng diện tích → so ba ảnh RGB, dự đoán, nhãn thật để đánh giá → chép số liệu vào khóa luận. Hành trình này đặt ra yêu cầu NFR-12: kết quả trong ba thao tác.</p>
 <p>Nhóm thứ nhất quyết định thiết kế giao diện: mọi thao tác phải làm được bằng chuột, không cần cài đặt. Nhóm thứ hai quyết định hợp đồng API: input là file <code>.npz</code> chuẩn của NumPy, output là JSON có trạng thái rõ ràng để client biết khi nào không nên tin kết quả. Nhóm thứ ba cần mọi tham số nằm trong file YAML và mọi kết quả tái lập được.</p>
 
-<h2>Phân tích dữ liệu PASTIS24</h2>
+<h2 data-ref="sec-data">Phân tích dữ liệu PASTIS24</h2>
 <p>Mọi số trong mục này được đo trên toàn bộ file <code>pastis24.zip</code> bằng script <code>docs/report/urd/pastis_stats.py</code>; kết quả lưu ở <code>docs/report/urd/data/pastis_stats.json</code>. Riêng đường NDVI được tính trên 3.042 cửa sổ lấy đều trong bộ dữ liệu, bằng <code>figures_ch1.py</code>.</p>
 
 <h3>Nguồn và cấu trúc</h3>
@@ -100,9 +182,9 @@
 <h3>Chuỗi ảnh theo thời gian</h3>
 <figure>
 <img src="img/ch1-time-series.png" style="width:100%">
-<figcaption>Một cửa sổ 24 × 24 pixel (ô 10082, cửa sổ 12) qua tám ngày trong chuỗi 43 ảnh, và nhãn thật</figcaption>
+<figcaption data-ref="timeseries">Một cửa sổ 24 × 24 pixel (ô 10082, cửa sổ 12) qua tám ngày trong chuỗi 43 ảnh, và nhãn thật</figcaption>
 </figure>
-<p>Hình 1.1 cho thấy cùng một cửa sổ thay đổi mạnh theo mùa. Ở ngày 87 cửa sổ bị mây che gần hết. Thửa phía trên (Winter barley, màu cam trong nhãn) xanh đậm vào ngày 152 rồi chuyển màu đất sau thu hoạch. Thửa phía dưới (Beet, màu hồng) xanh muộn hơn, vào cuối mùa. Ảnh RGB được kéo giãn độ sáng riêng từng ngày để dễ nhìn, giống cách app demo hiển thị; dữ liệu đưa vào mô hình không bị kéo giãn.</p>
+<p>[[timeseries]] cho thấy cùng một cửa sổ thay đổi mạnh theo mùa. Ở ngày 87 cửa sổ bị mây che gần hết. Thửa phía trên (Winter barley, màu cam trong nhãn) xanh đậm vào ngày 152 rồi chuyển màu đất sau thu hoạch. Thửa phía dưới (Beet, màu hồng) xanh muộn hơn, vào cuối mùa. Ảnh RGB được kéo giãn độ sáng riêng từng ngày để dễ nhìn, giống cách app demo hiển thị; dữ liệu đưa vào mô hình không bị kéo giãn.</p>
 
 <h3>Độ dài chuỗi và phân bố theo vùng</h3>
 <p>Số ngày chụp không thay đổi giữa các cửa sổ trong cùng một vùng. Bốn vùng của PASTIS tương ứng chữ số đầu của mã ô.</p>
@@ -116,7 +198,7 @@
 </table>
 <p>Mô hình nhận tối đa 60 ngày (<code>max_seq_len: 60</code>). Phép biến đổi <code>CutOrPad</code> đệm chuỗi ngắn bằng 0 và cắt chuỗi dài, giữ 60 ngày đầu. Như vậy 25,6% cửa sổ mất một ảnh cuối mùa. Hệ quả cho API: API phải nhận T &gt; 60 và tự cắt giống lúc huấn luyện. Phiên bản đầu của API từ chối T = 61 và trả 422 với dữ liệu thật của vùng 2; lỗi này được sửa ngày 2026-11-14 (FR-09).</p>
 
-<h3>Phân bố ngày chụp và phát hiện về thứ tự ngày</h3>
+<h3 data-ref="sec-doyorder">Phân bố ngày chụp và phát hiện về thứ tự ngày</h3>
 <figure>
 <img src="img/ch1-months.png" style="width:85%">
 <figcaption>Số ảnh trung bình mỗi cửa sổ theo tháng dương lịch, trên 60.825 cửa sổ</figcaption>
@@ -130,10 +212,10 @@
 <li>Cây vụ đông gieo tháng 10/2018 và đất trống sau thu hoạch tháng 10/2019 xuất hiện ở cùng vị trí trên trục thời gian. Đây là nguồn nhiễu mà mô hình phải tự xử lý.</li>
 </ul>
 
-<h3>Phân bố lớp</h3>
+<h3 data-ref="sec-classes">Phân bố lớp</h3>
 <figure>
 <img src="img/ch1-class-share.png" style="width:90%">
-<figcaption>Tỉ lệ pixel của 19 lớp trên toàn bộ PASTIS24; màu theo bảng màu của app demo</figcaption>
+<figcaption data-ref="classshare">Tỉ lệ pixel của 19 lớp trên toàn bộ PASTIS24; màu theo bảng màu của app demo</figcaption>
 </figure>
 <p>Nền chiếm 39,65% số pixel và đồng cỏ (Meadow) 19,02%. Hai lớp này cộng với nhãn void (7,78%) chiếm 66,45%. Mười hai trong mười tám loại cây chiếm dưới 1,7% mỗi loại. Lớp ít nhất là khoai tây (Potatoes) với 0,30% số pixel, ít hơn đồng cỏ 64 lần. Lớp cũng hiếm ở mức cửa sổ: nền có mặt ở 97,8% cửa sổ, nhưng khoai tây chỉ có mặt ở 1.055 cửa sổ (1,7%).</p>
 <table>
@@ -162,18 +244,33 @@
 </table>
 <p>Hệ quả cho thiết kế: OA bị chi phối bởi nền và đồng cỏ, nên OA cao không có nghĩa là mô hình nhận được cây hiếm. Vì vậy báo cáo dùng cả mIoU, thước đo coi mọi lớp ngang nhau. Hàm loss bỏ qua nhãn void (19) qua mặt nạ <code>UnkMask</code>. Cấu hình huấn luyện không dùng trọng số lớp, để giữ so sánh được với TSViT gốc.</p>
 
-<h3>Đặc trưng phổ theo mùa vụ</h3>
+<h3 data-ref="sec-ndvi">Đặc trưng phổ theo mùa vụ</h3>
 <figure>
 <img src="img/ch1-ndvi.png" style="width:95%">
-<figcaption>NDVI trung bình theo ngày trong năm của sáu lớp phổ biến, trên 3.042 cửa sổ (trung bình trượt 5 ngày chụp; nét đứt là cây vụ xuân)</figcaption>
+<figcaption data-ref="ndvi">NDVI trung bình theo ngày trong năm của sáu lớp phổ biến, trên 3.042 cửa sổ (trung bình trượt 5 ngày chụp; nét đứt là cây vụ xuân)</figcaption>
 </figure>
-<p>NDVI = (B8 − B4) / (B8 + B4) đo độ xanh của thực vật; pixel không có dữ liệu bị loại. Hình 1.4 cho thấy hai nhóm rõ ràng:</p>
+<p>NDVI = (B8 − B4) / (B8 + B4) đo độ xanh của thực vật; pixel không có dữ liệu bị loại. [[ndvi]] cho thấy hai nhóm rõ ràng:</p>
 <ul>
 <li><b>Cây vụ đông</b> (lúa mì, lúa mạch, cải dầu mùa đông) có NDVI tăng từ tháng 3, đạt đỉnh khoảng 0,8 vào tháng 4-5, rồi giảm nhanh từ tháng 6 khi chín và thu hoạch. Cải dầu xanh lại sớm nhất vào tháng 11-12.</li>
 <li><b>Cây vụ xuân</b> (ngô, hướng dương, nét đứt) có NDVI thấp, khoảng 0,2-0,3, đến hết tháng 5, rồi đạt đỉnh vào tháng 7 (hướng dương) và tháng 8-9 (ngô).</li>
 <li><b>Đồng cỏ</b> xanh gần như quanh năm, NDVI phần lớn thời gian trong khoảng 0,45 đến 0,75.</li>
 </ul>
-<p>Như vậy đặc trưng phân biệt các lớp nằm ở <b>thời điểm</b> NDVI tăng và giảm, nhiều hơn là ở màu sắc tại một ngày. Đây là cơ sở để chọn mô hình có bộ mã hóa thời gian (TSViT) thay vì phân loại ảnh đơn. Hình 1.4 cũng chỉ ra hạn chế của <code>TSViT_DINOv3</code>: NDVI cần băng B8 (hồng ngoại gần), nhưng DINOv3 chỉ nhận ba băng RGB. Mô hình không nhận được thông tin hồng ngoại, vì nhánh DINOv3 thay toàn bộ lớp nhúng patch và chỉ đọc ba băng RGB. Rủi ro này được ghi ở mục 1.8.</p>
+<p>Như vậy đặc trưng phân biệt các lớp nằm ở <b>thời điểm</b> NDVI tăng và giảm, nhiều hơn là ở màu sắc tại một ngày. Đây là cơ sở để chọn mô hình có bộ mã hóa thời gian (TSViT) thay vì phân loại ảnh đơn. [[ndvi]] cũng chỉ ra hạn chế của <code>TSViT_DINOv3</code>: NDVI cần băng B8 (hồng ngoại gần), nhưng DINOv3 chỉ nhận ba băng RGB. Mô hình không nhận được thông tin hồng ngoại, vì nhánh DINOv3 thay toàn bộ lớp nhúng patch và chỉ đọc ba băng RGB. Rủi ro này được ghi ở mục [[sec-risks1:n]].</p>
+<figure>
+<img src="img/ch1-ndvi-all.png" style="width:96%">
+<figcaption data-ref="ndviall">NDVI trung bình theo ngày của 18 loại cây (màu theo bảng màu của app) so với lớp nền (xám), trên 3.042 cửa sổ</figcaption>
+</figure>
+<p>[[ndviall]] mở rộng phân tích cho đủ 18 loại cây, mỗi lớp đặt cạnh đường của lớp nền để so sánh. Có thể chia các lớp thành năm kiểu đường mùa vụ:</p>
+<table>
+<caption data-ref="ndvigroups">Các kiểu đường NDVI theo mùa và dự báo khả năng phân biệt</caption>
+<tr><th style="width:22%">Kiểu</th><th style="width:30%">Lớp</th><th>Đặc điểm</th><th style="width:20%">Dự báo</th></tr>
+<tr><td>Vụ đông, chín sớm</td><td>Lúa mì mùa đông, lúa mạch mùa đông, lúa mì cứng, lúa mì lai, ngũ cốc hỗn hợp</td><td>Đỉnh 0,75-0,85 vào tháng 4-5, giảm mạnh từ tháng 6</td><td>Dễ tách khỏi lớp khác, khó tách trong nhóm</td></tr>
+<tr><td>Vụ đông, xanh lại cuối năm</td><td>Cải dầu mùa đông</td><td>Đỉnh tháng 4-5 và đỉnh thứ hai tháng 11-12</td><td>Dễ nhận ra</td></tr>
+<tr><td>Vụ xuân, đỉnh hè</td><td>Ngô, hướng dương, củ cải đường, đậu tương, khoai tây, lúa mạch xuân</td><td>Thấp (0,2-0,3) trong mùa đông; đỉnh tháng 7-9, riêng lúa mạch xuân đỉnh sớm hơn, cuối tháng 5 đến tháng 6</td><td>Tách được theo thời điểm đỉnh</td></tr>
+<tr><td>Xanh quanh năm</td><td>Đồng cỏ, cây họ đậu làm thức ăn, vườn cây ăn quả</td><td>Dao động 0,4-0,75 cả năm, có các đợt giảm khi cắt cỏ</td><td>Khó tách nhau</td></tr>
+<tr><td>Không có kiểu riêng</td><td>Nho, rau hoa quả, cao lương</td><td>Đường gần nền, dao động mạnh</td><td>Khó nhận ra</td></tr>
+</table>
+<p>Bảng [[ndvigroups:n]] là một dự báo được rút ra trước khi huấn luyện. Chương 3 kiểm chứng nó: các lớp dễ nhận ra theo bảng (cải dầu, củ cải đường, đậu tương, ngô) có IoU cao nhất; các cặp có đường gần trùng nhau (cây họ đậu với đồng cỏ, lúa mì lai với lúa mì mùa đông) là các cặp nhầm lẫn lớn nhất; và các lớp không có kiểu riêng (nho, rau hoa quả, cao lương) có IoU thấp. Phân tích dữ liệu vì vậy giải thích được phần lớn hành vi của mô hình.</p>
 
 <h3>Thống kê phổ và chuẩn hóa</h3>
 <table>
@@ -197,6 +294,55 @@
 <tr><td>Tổng</td><td></td><td>60.825</td><td>100%</td></tr>
 </table>
 <p>PASTIS chia fold theo ô ảnh chứ không theo cửa sổ: 25 cửa sổ của cùng một ô luôn nằm trong cùng một fold. Nhờ vậy hai cửa sổ kề nhau không thể rơi vào hai tập khác nhau, tránh rò rỉ thông tin giữa huấn luyện và kiểm thử. Với batch 48, một epoch có 758 bước (36.375 / 48, làm tròn lên vì batch cuối không bị bỏ). Con số này khớp với 2.274 bước khởi động cho 3 epoch trong lịch learning rate.</p>
+
+<h3>Phân bố lớp theo fold</h3>
+<p>Một tập test chỉ đáng tin khi nó giống tập huấn luyện về phân bố lớp. Lần quét thứ hai (<code>docs/report/urd/pastis_extra.py</code>, kết quả trong <code>data/pastis_extra.json</code>) đếm pixel từng lớp trong từng fold. Bảng [[foldshare]] tính tỉ lệ trên các pixel có nhãn (bỏ void).</p>
+<table>
+<caption data-ref="foldshare">Tỉ lệ pixel của từng lớp trong năm fold (bỏ nhãn void)</caption>
+<tr><th>Mã</th><th>Lớp</th><th>Fold 1</th><th>Fold 2</th><th>Fold 3</th><th>Fold 4 (eval)</th><th>Fold 5 (test)</th></tr>
+<tr><td>0</td><td>Background</td><td>43,26%</td><td>43,37%</td><td>42,03%</td><td>43,35%</td><td>42,95%</td></tr>
+<tr><td>1</td><td>Meadow</td><td>19,84%</td><td>19,62%</td><td>22,05%</td><td>20,94%</td><td>20,71%</td></tr>
+<tr><td>2</td><td>Soft winter wheat</td><td>7,52%</td><td>7,41%</td><td>7,60%</td><td>8,01%</td><td>8,10%</td></tr>
+<tr><td>3</td><td>Corn</td><td>10,29%</td><td>9,78%</td><td>10,38%</td><td>9,84%</td><td>8,72%</td></tr>
+<tr><td>4</td><td>Winter barley</td><td>2,22%</td><td>2,36%</td><td>2,20%</td><td>2,34%</td><td>2,40%</td></tr>
+<tr><td>5</td><td>Winter rapeseed</td><td>1,91%</td><td>2,16%</td><td>1,89%</td><td>1,84%</td><td>2,21%</td></tr>
+<tr><td>6</td><td>Spring barley</td><td>0,65%</td><td>0,82%</td><td>0,60%</td><td>0,79%</td><td>0,80%</td></tr>
+<tr><td>7</td><td>Sunflower</td><td>1,03%</td><td>1,07%</td><td>1,06%</td><td>1,19%</td><td>1,30%</td></tr>
+<tr><td>8</td><td>Grapevine</td><td>3,40%</td><td>3,93%</td><td>2,52%</td><td>2,68%</td><td>3,06%</td></tr>
+<tr><td>9</td><td>Beet</td><td>0,80%</td><td>1,11%</td><td>0,74%</td><td>1,03%</td><td>0,94%</td></tr>
+<tr><td>10</td><td>Winter triticale</td><td>0,72%</td><td>0,79%</td><td>1,07%</td><td>0,82%</td><td>0,75%</td></tr>
+<tr><td>11</td><td>Winter durum wheat</td><td>1,36%</td><td>1,33%</td><td>1,11%</td><td>0,99%</td><td>1,27%</td></tr>
+<tr><td>12</td><td>Fruits, vegetables, flowers</td><td>1,26%</td><td>1,02%</td><td>0,98%</td><td>0,87%</td><td>1,12%</td></tr>
+<tr><td>13</td><td>Potatoes</td><td>0,33%</td><td>0,40%</td><td>0,25%</td><td>0,33%</td><td>0,28%</td></tr>
+<tr><td>14</td><td>Leguminous fodder</td><td>1,80%</td><td>1,83%</td><td>1,68%</td><td>1,83%</td><td>1,89%</td></tr>
+<tr><td>15</td><td>Soybeans</td><td>1,40%</td><td>1,20%</td><td>1,36%</td><td>0,98%</td><td>0,99%</td></tr>
+<tr><td>16</td><td>Orchard</td><td>1,20%</td><td>1,01%</td><td>1,48%</td><td>1,11%</td><td>1,04%</td></tr>
+<tr><td>17</td><td>Mixed cereal</td><td>0,61%</td><td>0,44%</td><td>0,57%</td><td>0,61%</td><td>0,69%</td></tr>
+<tr><td>18</td><td>Sorghum</td><td>0,38%</td><td>0,38%</td><td>0,41%</td><td>0,44%</td><td>0,77%</td></tr>
+</table>
+<p>Năm fold khá cân bằng: với mỗi lớp, tỉ lệ ở một fold lệch khỏi trung bình năm fold tối đa 1,42 điểm phần trăm (đồng cỏ ở fold 3). Fold nào cũng có đủ 19 lớp; lớp ít nhất ở fold test là khoai tây với 18.616 pixel. Tỉ lệ nhãn void dao động từ 7,30% (fold 1) đến 8,31% (fold 5).</p>
+<p>Có hai khác biệt đáng chú ý ở fold 5, tập test: ngô ít hơn (8,72% so với 9,78-10,38% ở các fold khác), và cao lương nhiều gần gấp đôi (0,77% so với 0,38-0,44%). Cao lương là lớp khó nhất theo Bảng [[ndvigroups:n]]. Vì mIoU cho mọi lớp trọng số như nhau, khác biệt này góp phần làm mIoU trên tập test thấp hơn trên tập eval (Chương 3).</p>
+
+<h3>Lịch chụp theo vùng</h3>
+<figure>
+<img src="img/ch1-tile-calendar.png" style="width:95%">
+<figcaption data-ref="calendar">Ngày chụp (theo ngày trong năm) của bốn vùng PASTIS24; mỗi vùng có một lịch chung cho mọi cửa sổ</figcaption>
+</figure>
+<p>Lần quét thứ hai xác nhận mỗi vùng chỉ có đúng một danh sách ngày chụp, dùng chung cho mọi cửa sổ trong vùng ([[calendar]]). Ba khác biệt giữa các vùng ảnh hưởng đến mô hình:</p>
+<ul>
+<li><b>Mật độ.</b> Vùng 2 có 61 ngày, trung bình 6 ngày một ảnh; vùng 4 chỉ có 38 ngày, và từ tháng 1 đến giữa tháng 3 chỉ có 3 ảnh (ngày 15, 45 và 55).</li>
+<li><b>Khoảng trống mùa đông.</b> Vùng 1 không có ảnh nào từ ngày 327 (cuối tháng 11) đến ngày 17 năm sau; thông tin về giai đoạn gieo cây vụ đông ở vùng này rất ít.</li>
+<li><b>Ít trùng ngày.</b> Vùng 1 và vùng 3 không có ngày chụp nào trùng với vùng khác; chỉ vùng 2 và vùng 4 trùng 28 ngày, có thể do cùng nằm trên một vệt quét của vệ tinh. Mô hình vì vậy không thể dựa vào một lịch cố định; nó học qua nhúng ngày trong năm (kênh <code>doy</code>), một cơ chế nhận được ngày bất kỳ.</li>
+</ul>
+
+<h3>Dữ liệu thiếu và mây</h3>
+<p>Giá trị no-data -10000 chiếm 0,50% tổng số giá trị reflectance. PASTIS không kèm mặt nạ mây, nên báo cáo dùng một chỉ số thay thế đơn giản: một ảnh được tính là "sáng" khi trung vị của ba băng B2, B3, B4 lớn hơn 2000 (reflectance × 10<sup>4</sup>, tức 0,2). Mây và tuyết phản xạ mạnh ở dải nhìn thấy; ruộng và rừng hiếm khi sáng đến vậy. Chỉ số này đếm sai cả hai chiều (đất trống rất sáng, mây mỏng không đủ sáng), nên chỉ dùng để so sánh tương đối.</p>
+<figure>
+<img src="img/ch1-bright-months.png" style="width:85%">
+<figcaption data-ref="bright">Tỉ lệ ảnh "sáng" (trung vị RGB &gt; 0,2, chỉ số thay thế cho mây) theo tháng</figcaption>
+</figure>
+<p>Theo chỉ số này, 15,2% số ảnh là ảnh sáng. Tỉ lệ cao nhất vào tháng 12 (29,9%) và tháng 11 (24,3%), thấp nhất vào tháng 3 và tháng 4 (9,0%) ([[bright]]). Giữa các vùng, vùng 1 có tỉ lệ cao nhất (23,1%) và vùng 2 thấp nhất (7,1%). Như vậy các vùng có ít ảnh vào mùa đông cũng là các vùng có nhiều ảnh xấu vào mùa đông: giai đoạn đầu của cây vụ đông là giai đoạn mô hình nhìn thấy kém nhất.</p>
+<p>Hai hệ quả cho thiết kế. Thứ nhất, mô hình phải tự bỏ qua ảnh xấu; transformer thời gian làm được việc này nhờ attention, vốn có thể cho trọng số thấp với các ngày không có thông tin. Thứ hai, chọn ảnh nền cho app bằng "ngày tối nhất" (để tránh mây) là một giả định dễ sai; [[appdone]] ở Chương 2 cho thấy đúng lỗi đó.</p>
 
 <h3>Kết luận từ phân tích dữ liệu</h3>
 <table>
@@ -242,6 +388,66 @@
 <tr><td>FR-17</td><td>Khi nhánh <code>main</code> xanh, build hai image <code>quanluuu/deepsat-api</code> và <code>quanluuu/deepsat-demo</code>, chạy smoke test rồi push lên Docker Hub.</td><td>TC-09, ảnh Docker Hub</td></tr>
 </table>
 
+<h3>Câu chuyện người dùng</h3>
+<p>Các yêu cầu chức năng ở trên được rút ra từ câu chuyện người dùng (user story). Mỗi câu chuyện theo khuôn "Là ..., tôi muốn ..., để ...", giúp giữ lý do đằng sau mỗi yêu cầu.</p>
+<table>
+<caption>Câu chuyện người dùng và yêu cầu tương ứng</caption>
+<tr><th style="width:8%">Mã</th><th>Câu chuyện</th><th style="width:18%">Yêu cầu</th></tr>
+<tr><td>US-01</td><td>Là sinh viên nông nghiệp, tôi muốn chọn một vùng trên ảnh vệ tinh và xem loại cây trồng của từng ruộng, để không phải đi khảo sát thực địa.</td><td>FR-11, FR-12, FR-13</td></tr>
+<tr><td>US-02</td><td>Là nhà nghiên cứu, tôi muốn biết diện tích (ha) từng loại cây trong vùng, để ước tính cơ cấu cây trồng.</td><td>FR-13</td></tr>
+<tr><td>US-03</td><td>Là người dùng app, tôi muốn so dự đoán với nhãn thật, để biết mô hình sai ở đâu trước khi tin kết quả.</td><td>FR-14</td></tr>
+<tr><td>US-04</td><td>Là nhà phát triển, tôi muốn gửi một file ảnh qua HTTP và nhận bản đồ dạng JSON, để tích hợp mô hình vào phần mềm của mình.</td><td>FR-06, FR-07</td></tr>
+<tr><td>US-05</td><td>Là nhà phát triển, tôi muốn biết khi nào kết quả không đáng tin, để chuyển cho người kiểm tra thay vì dùng thẳng.</td><td>FR-08</td></tr>
+<tr><td>US-06</td><td>Là người vận hành, tôi muốn biết service còn sống và đang chạy phiên bản mô hình nào, để giám sát và truy vết.</td><td>FR-05, NFR-07</td></tr>
+<tr><td>US-07</td><td>Là người vận hành, tôi muốn service từ chối file sai hoặc độc hại mà không sập, để chạy an toàn khi mở cho người khác.</td><td>FR-09, FR-10, NFR-06</td></tr>
+<tr><td>US-08</td><td>Là nhà nghiên cứu học máy, tôi muốn huấn luyện lại và đánh giá trên tập test bằng một lệnh, để so sánh các cấu hình.</td><td>FR-01..FR-04</td></tr>
+<tr><td>US-09</td><td>Là nhà nghiên cứu học máy, tôi muốn mỗi commit được test và đóng gói tự động, để không phát hành bản lỗi.</td><td>FR-16, FR-17</td></tr>
+</table>
+
+<h3>Tiêu chí chấp nhận chi tiết</h3>
+<p>Với các yêu cầu có nhiều nhánh xử lý, tiêu chí chấp nhận được viết theo khuôn Given / When / Then (cho trước / khi / thì). Mỗi kịch bản về sau trở thành một test tự động ở Chương 3.</p>
+<table>
+<caption>Kịch bản chấp nhận của FR-08 (trạng thái kết quả)</caption>
+<tr><th style="width:8%">#</th><th>Given</th><th style="width:22%">When</th><th style="width:30%">Then</th></tr>
+<tr><td>1</td><td>Mô hình trả confidence 0,95, ngưỡng 0,80</td><td>Gửi <code>POST /predict</code> hợp lệ</td><td>200, <code>status</code> = OK</td></tr>
+<tr><td>2</td><td>Mô hình trả confidence đúng bằng 0,80</td><td>Như trên</td><td>200, <code>status</code> = OK (biên thuộc về OK)</td></tr>
+<tr><td>3</td><td>Mô hình trả confidence 0,79</td><td>Như trên</td><td>200, <code>status</code> = UNCERTAIN, vẫn có <code>pred</code></td></tr>
+<tr><td>4</td><td>Mô hình chạy quá <code>INFER_TIMEOUT_S</code></td><td>Như trên</td><td>200, <code>status</code> = FALLBACK, <code>pred</code> = null, có <code>message</code></td></tr>
+<tr><td>5</td><td>Mô hình ném exception</td><td>Như trên</td><td>200, <code>status</code> = FALLBACK, không trả 500</td></tr>
+<tr><td>6</td><td>Ngưỡng đặt bằng 0,5 qua cấu hình</td><td>Mô hình trả 0,55</td><td>200, <code>status</code> = OK</td></tr>
+</table>
+<table>
+<caption>Kịch bản chấp nhận của FR-09 và FR-10 (input sai và quá tải)</caption>
+<tr><th style="width:8%">#</th><th>Given</th><th style="width:30%">When</th><th style="width:26%">Then</th></tr>
+<tr><td>1</td><td>File <code>.exe</code> đổi đuôi thành <code>.npz</code></td><td>Gửi <code>POST /predict</code></td><td>422, mô hình không chạy</td></tr>
+<tr><td>2</td><td><code>.npz</code> chứa object array</td><td>Như trên</td><td>422, không unpickle</td></tr>
+<tr><td>3</td><td><code>img</code> có shape <code>(T, 9, 24, 24)</code></td><td>Như trên</td><td>422, thông báo nêu shape mong đợi</td></tr>
+<tr><td>4</td><td>T = 61, dữ liệu thật</td><td>Như trên</td><td>200, mô hình dùng 60 ngày đầu</td></tr>
+<tr><td>5</td><td><code>doy</code> giảm dần</td><td>Như trên</td><td>422, "doy must be in date order"</td></tr>
+<tr><td>6</td><td><code>img</code> chứa NaN</td><td>Như trên</td><td>422, không HTTP 500</td></tr>
+<tr><td>7</td><td>Body có <code>Content-Length</code> 50 MB</td><td>Như trên</td><td>413 trước khi đọc body</td></tr>
+<tr><td>8</td><td>Đã có 5 suy luận chưa xong</td><td>Gửi request thứ sáu</td><td>503, có header <code>Retry-After</code></td></tr>
+</table>
+<table>
+<caption>Kịch bản chấp nhận của FR-13 (bảng diện tích)</caption>
+<tr><th style="width:8%">#</th><th>Given</th><th style="width:26%">When</th><th style="width:34%">Then</th></tr>
+<tr><td>1</td><td>Vùng chọn 60 × 60 pixel</td><td>Bấm "Analyze selected area"</td><td>Tổng các dòng (gồm nền) bằng 36,00 ha</td></tr>
+<tr><td>2</td><td>Vùng chọn vượt ra ngoài ô</td><td>Như trên</td><td>Vùng bị cắt theo biên ô; không lỗi</td></tr>
+<tr><td>3</td><td>Vùng chứa 4 loại cây</td><td>Như trên</td><td>Bảng có 4 dòng cây, sắp diện tích giảm dần, rồi dòng nền và dòng tổng</td></tr>
+<tr><td>4</td><td>Người dùng đổi sang ô khác</td><td>Chọn ô mới</td><td>Kết quả cũ biến mất, vùng chọn về mặc định</td></tr>
+</table>
+
+<h3>Độ ưu tiên của yêu cầu</h3>
+<p>Thời gian của đề tài có hạn, nên yêu cầu được xếp ưu tiên theo phương pháp MoSCoW: Must (bắt buộc), Should (nên có), Could (có thì tốt), Won't (không làm ở phiên bản này). Thứ tự này quyết định thứ tự xây dựng ở Chương 3.</p>
+<table>
+<caption>Xếp ưu tiên yêu cầu theo MoSCoW</caption>
+<tr><th style="width:14%">Mức</th><th>Yêu cầu</th><th style="width:36%">Lý do</th></tr>
+<tr><td>Must</td><td>FR-01..FR-07, FR-09, NFR-01, NFR-04, NFR-06, NFR-07</td><td>Không có thì không có mô hình, không có API an toàn</td></tr>
+<tr><td>Should</td><td>FR-08, FR-10..FR-13, FR-16, FR-17, NFR-02, NFR-03, NFR-10, NFR-11</td><td>Cần cho người dùng cuối và cho phát hành tự động</td></tr>
+<tr><td>Could</td><td>FR-14, FR-15, NFR-08, NFR-09, NFR-12</td><td>Tăng độ tin cậy và trải nghiệm, nhưng hệ thống vẫn dùng được khi thiếu</td></tr>
+<tr><td>Won't</td><td>Xác thực người dùng; suy luận vùng lớn hơn một cửa sổ qua API; ảnh tải trực tiếp từ Copernicus; huấn luyện đối kháng</td><td>Nằm ngoài phạm vi môn học; được ghi là hướng phát triển</td></tr>
+</table>
+
 <h2>Yêu cầu phi chức năng</h2>
 <p>Mỗi yêu cầu phi chức năng có một ngưỡng đo được. Ngưỡng được chốt trước khi đo, để kết quả đo không ảnh hưởng đến ngưỡng.</p>
 <table class="req">
@@ -262,6 +468,23 @@
 <tr><td>NFR-13</td><td>Giấy phép</td><td>Tuân thủ Apache 2.0 (mã), DINOv3 License (weights), CC BY 4.0 (PASTIS); ghi nguồn trong README và model card.</td><td>Rà soát tài liệu</td></tr>
 </table>
 <p>Ngưỡng NFR-01 lấy từ số đo trên tập test trừ đi biên 5 điểm. Lý do: TC-06 đo trên 300 cửa sổ chứ không phải toàn bộ tập test, nên số đo dao động. Với 50 cửa sổ, khoảng tin cậy bootstrap 95% của OA là 65,0..78,4%, quá rộng; vì vậy cỡ mẫu được tăng lên 300. Ngưỡng NFR-02 là 5 s vì một suy luận trên CPU mất khoảng 2,3 s (p50, đo cục bộ, 10 luồng), và 5 người dùng dùng chung một tiến trình.</p>
+
+<h3>Phương pháp đo</h3>
+<p>Một yêu cầu phi chức năng chỉ có ý nghĩa khi có cách đo lặp lại được. Bảng [[nfrmethod:n]] ghi rõ công cụ, dữ liệu và điều kiện đo của từng yêu cầu có ngưỡng số.</p>
+<table class="req">
+<caption data-ref="nfrmethod">Phương pháp đo các yêu cầu phi chức năng</caption>
+<tr><th style="width:10%">Mã</th><th style="width:22%">Công cụ</th><th>Dữ liệu và điều kiện</th><th style="width:18%">Chạy ở</th></tr>
+<tr><td>NFR-01</td><td>pytest, ma trận nhầm lẫn 19 lớp</td><td>300 cửa sổ fold 5 có nhãn, gửi qua API thật (<code>TestClient</code>); bỏ pixel void</td><td>Máy cục bộ, CPU</td></tr>
+<tr><td>NFR-02</td><td>k6</td><td>5 người dùng ảo × 2 phút, một cửa sổ 43 ngày, nghỉ 1 s giữa hai request; ngưỡng ghi trong script</td><td>Máy cục bộ, uvicorn</td></tr>
+<tr><td>NFR-03</td><td>pytest với stub chậm</td><td>12 request đồng thời; đo thời gian <code>/health</code> giữa lúc tải</td><td>CI</td></tr>
+<tr><td>NFR-04</td><td><code>docker run --network none</code></td><td>Image thật, không mạng, nạp mô hình</td><td>CI</td></tr>
+<tr><td>NFR-05</td><td>tracemalloc, trình quản lý tác vụ</td><td>Một cửa sổ, sau khi mô hình đã nạp</td><td>Máy cục bộ</td></tr>
+<tr><td>NFR-06</td><td>pytest (ATK-03..08, ATK-10)</td><td>File tấn công tạo trong test; đo bộ nhớ đỉnh khi nhận bomb</td><td>CI</td></tr>
+<tr><td>NFR-08</td><td>pytest</td><td>Cùng cửa sổ gửi hai lần; so từng pixel và confidence</td><td>Máy cục bộ</td></tr>
+<tr><td>NFR-09</td><td>pytest, seed 0</td><td>10 cửa sổ, nhân reflectance với hệ số đều trong [0,99; 1,01]; giữ nguyên no-data</td><td>Máy cục bộ</td></tr>
+<tr><td>NFR-10</td><td>GitHub Actions</td><td>Build image từ Dockerfile, chạy smoke test</td><td>CI</td></tr>
+</table>
+<p>Một nguyên tắc chung: các ngưỡng được chốt trong SPEC trước khi đo. Khi số đo không đạt, test được giữ đỏ và số thật được ghi lại; ngưỡng chỉ được đổi khi có lý do được ghi chép, ví dụ cỡ mẫu của NFR-01 được tăng từ 50 lên 300 cửa sổ vì khoảng tin cậy của mẫu 50 quá rộng.</p>
 
 <h2>Ca sử dụng</h2>
 <h3>Biểu đồ ca sử dụng</h3>
@@ -381,7 +604,7 @@
 <tr><td>Yêu cầu liên quan</td><td>FR-16, FR-17, NFR-10, NFR-11</td></tr>
 </table>
 
-<h2>Ràng buộc, giả định và rủi ro</h2>
+<h2 data-ref="sec-risks1">Ràng buộc, giả định và rủi ro</h2>
 <table>
 <caption>Ràng buộc của dự án</caption>
 <tr><th style="width:22%">Loại</th><th>Ràng buộc</th></tr>
@@ -401,6 +624,22 @@
 <tr><td>File upload độc hại</td><td>Sập service hoặc chạy mã tùy ý</td><td>Kiểm tra input trước khi gọi mô hình; 10 test tấn công</td></tr>
 </table>
 
+<h3>Ma trận rủi ro</h3>
+<p>Mỗi rủi ro được đánh giá theo hai trục: khả năng xảy ra và mức ảnh hưởng, mỗi trục ba mức (thấp, trung bình, cao). Đánh giá được làm ở giai đoạn phân tích, trước khi có số đo; cột cuối ghi điều đã thực sự xảy ra, theo Chương 3 và Chương 4.</p>
+<table>
+<caption data-ref="riskmatrix">Ma trận rủi ro: đánh giá ban đầu và kết quả thật</caption>
+<tr><th style="width:26%">Rủi ro</th><th style="width:12%">Khả năng</th><th style="width:12%">Ảnh hưởng</th><th>Điều đã xảy ra</th></tr>
+<tr><td>DINOv3 không phù hợp ảnh vệ tinh</td><td>Trung bình</td><td>Cao</td><td>Xảy ra một phần: mIoU test 53,9%, thấp hơn mức TSViT gốc công bố (65,9%)</td></tr>
+<tr><td>Mất thông tin hồng ngoại</td><td>Cao</td><td>Trung bình</td><td>Xảy ra: các lớp có đường NDVI giống nhau bị nhầm (Chương 3)</td></tr>
+<tr><td>Kaggle ngắt phiên</td><td>Trung bình</td><td>Trung bình</td><td>Không xảy ra: run T9 xong trong 10,1 giờ nhờ đo thử T8 trước</td></tr>
+<tr><td>Suy luận CPU chậm</td><td>Cao</td><td>Trung bình</td><td>Xảy ra lúc đầu (p95 10,07 s), được xử lý: p95 3,84 s</td></tr>
+<tr><td>File upload độc hại</td><td>Trung bình</td><td>Cao</td><td>Tìm thấy 6 lỗ hổng thật bằng test tấn công, đã sửa cả 6</td></tr>
+<tr><td>Tấn công đối kháng</td><td>Thấp</td><td>Cao</td><td>Mô hình bị lừa (accuracy còn 12,3%); chưa sửa, ghi là rủi ro còn lại</td></tr>
+<tr><td>Giấy phép dữ liệu, weights</td><td>Thấp</td><td>Cao</td><td>Đã rà soát; ghi nguồn trong app, model card, image</td></tr>
+<tr><td>Máy phát triển không chạy được Docker</td><td>Thấp</td><td>Trung bình</td><td>Xảy ra (lỗi DISM 14098); chuyển mọi bước Docker lên CI</td></tr>
+</table>
+<p>Hai rủi ro đánh giá "ảnh hưởng cao" đã thật sự xảy ra (DINOv3 không phù hợp hoàn toàn, file độc hại). Rủi ro "máy không chạy được Docker" bị đánh giá thấp lúc đầu; bài học là các rủi ro về môi trường phát triển cũng cần phương án dự phòng ngay từ đầu.</p>
+
 <h2>Tiểu kết chương</h2>
-<p>Chương 1 đã xác định bài toán: phân đoạn 19 lớp cây trồng theo pixel từ chuỗi ảnh Sentinel-2. Phân tích dữ liệu trên 60.825 cửa sổ PASTIS24 cho thấy ba đặc điểm chính. Thứ nhất, lớp mất cân bằng mạnh. Thứ hai, số ngày chụp mỗi cửa sổ khác nhau và một phần vượt giới hạn 60 của mô hình. Thứ ba, các loại cây khác nhau rõ ở hình dạng đường NDVI theo mùa. Từ bài toán, người dùng và dữ liệu, chương rút ra 17 yêu cầu chức năng, 13 yêu cầu phi chức năng có ngưỡng đo được và 8 ca sử dụng. Chương 2 thiết kế hệ thống để đáp ứng các yêu cầu này.</p>
+<p>Chương 1 đã xác định bài toán: phân đoạn 19 lớp cây trồng theo pixel từ chuỗi ảnh Sentinel-2. Phân tích dữ liệu trên 60.825 cửa sổ PASTIS24 cho thấy ba đặc điểm chính. Thứ nhất, lớp mất cân bằng mạnh. Thứ hai, số ngày chụp mỗi cửa sổ khác nhau và một phần vượt giới hạn 60 của mô hình. Thứ ba, các loại cây khác nhau rõ ở hình dạng đường NDVI theo mùa. Phân tích thêm cho thấy năm fold cân bằng (lệch tối đa 1,42 điểm phần trăm), mỗi vùng có lịch chụp riêng với khoảng trống mùa đông, và khoảng 15% ảnh bị ảnh hưởng bởi mây theo chỉ số thay thế. Đường NDVI của 18 loại cây cho phép dự báo trước lớp nào dễ và lớp nào khó nhận dạng. Từ bài toán, người dùng và dữ liệu, chương rút ra 9 câu chuyện người dùng, 17 yêu cầu chức năng có kịch bản chấp nhận và độ ưu tiên, 13 yêu cầu phi chức năng có ngưỡng và phương pháp đo, 8 ca sử dụng và một ma trận rủi ro. Chương 2 thiết kế hệ thống để đáp ứng các yêu cầu này.</p>
 </section>

@@ -123,6 +123,15 @@ def test_unknown_reference_fails():
         build.resolve_refs('<p>[[missing]]</p>', [], [])
 
 
+def test_duplicate_reference_name_fails():
+    import pytest
+    figs, tabs = [], []
+    body = build.chapter('1', '<h1>A</h1><table><caption data-ref="x">X</caption></table>'
+                         '<table><caption data-ref="x">Y</caption></table>', [], figs, tabs)
+    with pytest.raises(ValueError, match='x'):
+        build.resolve_refs(body, figs, tabs)
+
+
 def test_named_section_reference():
     toc, figs, tabs = [], [], []
     body = build.chapter('2', '<h1>B</h1><h2>X</h2><h2>Y</h2><h3 data-ref="sched">Lịch học</h3><p>[[sched]]</p>',

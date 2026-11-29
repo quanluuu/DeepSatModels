@@ -28,8 +28,11 @@ REF = re.compile(r'\[\[([\w-]+)(:n)?\]\]')
 def resolve_refs(html_text, figs, tabs, toc=()):
     """[[name]] -> "Bảng 1.4" / "Hình 2.3" / "Mục 2.3.5" for the caption or heading declared with
     data-ref="name"; [[name:n]] -> the number alone ("2.3.5"); KeyError if undeclared"""
-    labels = {ref: label for _, _, ref, label in figs + tabs if ref}
-    labels |= {e[3][0]: e[3][1] for e in toc if len(e) == 4}
+    pairs = [(ref, label) for _, _, ref, label in figs + tabs if ref] + [e[3] for e in toc if len(e) == 4]
+    names = [ref for ref, _ in pairs]
+    if dup := sorted({r for r in names if names.count(r) > 1}):
+        raise ValueError(f'reference names declared twice: {dup}')
+    labels = dict(pairs)
     return REF.sub(lambda m: labels[m.group(1)].split(' ', 1)[1] if m.group(2) else labels[m.group(1)], html_text)
 CODE = re.compile(r'<pre class="code" data-lang="(\w+)">(.*?)</pre>', re.S)
 

@@ -1,0 +1,12 @@
+{
+ "backbone": 1227.9019500128925,
+ "to_patch_embedding": 4.229099999065511,
+ "temporal_transformer": 82.33170000312384,
+ "space_transformer": 28.95669999998063,
+ "mlp_head": 0.35400000342633575,
+ "total": 1360.6920000020182,
+ "other": 16.918549983529374,
+ "runs": 10,
+ "threads": 10,
+ "T": 43
+}

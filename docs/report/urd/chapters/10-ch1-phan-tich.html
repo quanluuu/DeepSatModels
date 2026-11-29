@@ -323,7 +323,7 @@
 <p>Năm fold khá cân bằng: với mỗi lớp, tỉ lệ ở một fold lệch khỏi trung bình năm fold tối đa 1,42 điểm phần trăm (đồng cỏ ở fold 3). Fold nào cũng có đủ 19 lớp; lớp ít nhất ở fold test là khoai tây với 18.616 pixel. Tỉ lệ nhãn void dao động từ 7,30% (fold 1) đến 8,31% (fold 5).</p>
 <p>Có hai khác biệt đáng chú ý ở fold 5, tập test: ngô ít hơn (8,72% so với 9,78-10,38% ở các fold khác), và cao lương nhiều gần gấp đôi (0,77% so với 0,38-0,44%). Cao lương là lớp khó nhất theo Bảng [[ndvigroups:n]]. Vì mIoU cho mọi lớp trọng số như nhau, khác biệt này góp phần làm mIoU trên tập test thấp hơn trên tập eval (Chương 3).</p>
 
-<h3>Lịch chụp theo vùng</h3>
+<h3 data-ref="sec-tilecal">Lịch chụp theo vùng</h3>
 <figure>
 <img src="img/ch1-tile-calendar.png" style="width:95%">
 <figcaption data-ref="calendar">Ngày chụp (theo ngày trong năm) của bốn vùng PASTIS24; mỗi vùng có một lịch chung cho mọi cửa sổ</figcaption>
@@ -335,7 +335,7 @@
 <li><b>Ít trùng ngày.</b> Vùng 1 và vùng 3 không có ngày chụp nào trùng với vùng khác; chỉ vùng 2 và vùng 4 trùng 28 ngày, có thể do cùng nằm trên một vệt quét của vệ tinh. Mô hình vì vậy không thể dựa vào một lịch cố định; nó học qua nhúng ngày trong năm (kênh <code>doy</code>), một cơ chế nhận được ngày bất kỳ.</li>
 </ul>
 
-<h3>Dữ liệu thiếu và mây</h3>
+<h3 data-ref="sec-clouds">Dữ liệu thiếu và mây</h3>
 <p>Giá trị no-data -10000 chiếm 0,50% tổng số giá trị reflectance. PASTIS không kèm mặt nạ mây, nên báo cáo dùng một chỉ số thay thế đơn giản: một ảnh được tính là "sáng" khi trung vị của ba băng B2, B3, B4 lớn hơn 2000 (reflectance × 10<sup>4</sup>, tức 0,2). Mây và tuyết phản xạ mạnh ở dải nhìn thấy; ruộng và rừng hiếm khi sáng đến vậy. Chỉ số này đếm sai cả hai chiều (đất trống rất sáng, mây mỏng không đủ sáng), nên chỉ dùng để so sánh tương đối.</p>
 <figure>
 <img src="img/ch1-bright-months.png" style="width:85%">

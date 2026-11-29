@@ -38,6 +38,54 @@
 </table>
 <p>Ngoài ra dự án sửa ít dòng trong mã gốc: thêm tham số <code>restore_prefixes</code> cho <code>load_from_checkpoint</code>, thêm cờ <code>--test_only</code>, và nhập lười (lazy import) mô hình <code>FCN_CRNN</code> để môi trường mới không cần keras.</p>
 
+<h3>Dòng thời gian</h3>
+<p>Lịch sử Git cho phép dựng lại trình tự xây dựng theo ngày. Công việc dồn vào bảy ngày làm việc, mỗi ngày gắn với một nhóm mục tiêu; giữa các ngày đó là thời gian huấn luyện trên Kaggle và chờ kết quả.</p>
+<table>
+<caption data-ref="timeline">Dòng thời gian xây dựng theo lịch sử Git</caption>
+<tr><th style="width:13%">Ngày</th><th style="width:10%">Commit</th><th>Kết quả chính</th><th style="width:22%">Commit tiêu biểu</th></tr>
+<tr><td>18/10/2026</td><td>1</td><td>Lớp <code>TSViT_DINOv3</code>, cấu hình, khởi tạo ấm, self-check</td><td><code>2ac7dd5</code></td></tr>
+<tr><td>19/10/2026</td><td>10</td><td>Lõi demo, precompute, app Streamlit, bản đồ chọn vùng, triển khai lên Streamlit Cloud</td><td><code>5cc0daf</code>, <code>17ecffd</code>, <code>c6d7343</code></td></tr>
+<tr><td>31/10/2026</td><td>4</td><td>Hiện ảnh RGB, dự đoán, nhãn thật cạnh nhau; cập nhật README</td><td><code>4ca08a7</code></td></tr>
+<tr><td>03/11/2026</td><td>16</td><td>SPEC CI/CD, pytest và ruff, AppTest, API, predictor, hai Dockerfile, workflow CI và job docker</td><td><code>cf55bbb</code>, <code>e2ab20d</code>, <code>08bb277</code></td></tr>
+<tr><td>04/11/2026</td><td>5</td><td>Test tải k6, sửa hàng đợi, báo cáo CI/CD</td><td><code>764baf8</code></td></tr>
+<tr><td>14/11/2026</td><td>13</td><td>SPEC kiểm thử AI, fixture 300 cửa sổ, TC-06..10, ATK-01..10 trước sửa, hai bản sửa, bằng chứng sau sửa</td><td><code>aeea711</code>, <code>abf5cc5</code>, <code>02f061a</code></td></tr>
+<tr><td>15/11/2026</td><td>6</td><td>Báo cáo kiểm thử và tấn công</td><td><code>b832356</code></td></tr>
+</table>
+<p>Thứ tự trong [[timeline]] phản ánh một lựa chọn có chủ đích: app demo được làm trước API và CI. Lý do là app chỉ cần dữ liệu tính sẵn, nên có sản phẩm chạy được để kiểm chứng ý tưởng ngay khi có checkpoint đầu tiên. API, container và pipeline đến sau, khi đã biết chính xác mô hình cần gì để chạy. Kiểm thử AI và tấn công đến cuối, khi hợp đồng API đã ổn định; nhờ vậy mỗi lỗ hổng tìm được chỉ cần một commit sửa.</p>
+
+<h2 data-ref="sec-pipeline">Hiện thực tiền xử lý dữ liệu</h2>
+<h3>Chuỗi biến đổi</h3>
+<p>Dự án dùng lại nguyên chuỗi biến đổi PASTIS24 của kho gốc, trong <code>data/PASTIS24/data_transforms.py</code>. Cùng một chuỗi được dùng khi huấn luyện, khi đánh giá và trong <code>Predictor</code> của API; đây là cách hiện thực NFR-01 (một đường tiền xử lý duy nhất). Hàm dựng chuỗi:</p>
+<pre class="code" data-lang="python">transform_list = []
+transform_list.append(ToTensor())       # numpy arrays to torch.float32
+transform_list.append(Normalize())      # normalize all inputs individually
+if dataset_img_res != input_img_res:    # 24 == 24 here: no crop
+    transform_list.append(Crop(...))
+transform_list.append(TileDates(H=model_config['img_res'],
+                                W=model_config['img_res'], doy_bins=None))
+transform_list.append(CutOrPad(max_seq_len=max_seq_len,
+                               random_sample=False, from_start=True))
+transform_list.append(UnkMask(unk_class=19, ground_truth_target='labels'))
+transform_list.append(ToTHWC())
+return transforms.Compose(transform_list)
+</pre>
+<table>
+<caption data-ref="transforms">Các bước biến đổi một cửa sổ PASTIS24 và hệ quả</caption>
+<tr><th style="width:17%">Bước</th><th style="width:36%">Việc làm</th><th>Hệ quả cần biết</th></tr>
+<tr><td><code>ToTensor</code></td><td>Đổi <code>img</code>, <code>doy</code> sang float32; chỉ giữ kênh 0 của <code>labels</code></td><td>Kênh 1 và 2 (instance, panoptic) bị bỏ, đúng phạm vi bài toán ngữ nghĩa</td></tr>
+<tr><td><code>Normalize</code></td><td>Trừ trung bình, chia độ lệch chuẩn từng băng; <code>doy / 365,0001</code></td><td>Thống kê đặt tên <code>mean_fold1</code> nhưng dùng cho mọi fold; no-data -10000 thành khoảng -5,7 ở băng B2</td></tr>
+<tr><td><code>Crop</code></td><td>Không chạy, vì ảnh vào đã là 24 × 24</td><td>Không có cắt ngẫu nhiên khi huấn luyện</td></tr>
+<tr><td><code>TileDates</code></td><td>Lặp <code>doy</code> thành một kênh 24 × 24, ghép vào sau 10 băng</td><td>Đầu vào có 11 kênh; mô hình đọc ngày từ pixel (0, 0) của kênh cuối</td></tr>
+<tr><td><code>CutOrPad</code></td><td>Giữ 60 ngày đầu hoặc đệm 0 cho đủ 60</td><td>Vùng có 61 ngày mất ảnh cuối cùng trong năm; khung đệm có ngày bằng 0</td></tr>
+<tr><td><code>UnkMask</code></td><td>Mặt nạ pixel có nhãn khác 19 (void)</td><td>Loss và chỉ số bỏ qua pixel void</td></tr>
+<tr><td><code>ToTHWC</code></td><td>Đổi trục về <code>(T, H, W, C)</code></td><td>Mô hình đổi lại sang <code>(T, C, H, W)</code> ở dòng đầu của <code>forward</code></td></tr>
+</table>
+<p>Hai điểm ở [[transforms]] liên quan trực tiếp đến kết quả. Thứ nhất, không có bước tăng cường dữ liệu nào: <code>is_training</code> chỉ ảnh hưởng đến <code>Crop</code>, mà <code>Crop</code> không chạy. Cùng với <code>weight_decay: 0</code> và dropout 0, đây là lý do overfit sớm ở [[curves]]. Thứ hai, vì <code>data2windows.py</code> sắp ảnh theo ngày trong năm, “60 ngày đầu” nghĩa là 60 ảnh có ngày trong năm nhỏ nhất. Với vùng có 61 ảnh, ảnh bị bỏ là ảnh ngày 365, cuối tháng 12; mất mát thông tin vì vậy nhỏ.</p>
+
+<h3>Đọc dữ liệu</h3>
+<p>Mỗi cửa sổ là một file pickle chứa từ điển <code>img</code>, <code>labels</code>, <code>doy</code>. Danh sách file của từng fold đọc từ các file CSV trong thư mục <code>fold-paths/</code> của bộ dữ liệu, khai báo ở <code>data/datasets.yaml</code>: mục <code>PASTIS24_fold1</code> lấy <code>folds_1_123_paths.csv</code> (fold 1, 2, 3) để huấn luyện, <code>fold_4_paths.csv</code> để đánh giá và <code>fold_5_paths.csv</code> để test. <code>DataLoader</code> dùng 4 worker và batch 48 khi huấn luyện, 24 khi đánh giá. Hàm <code>my_collate</code> của kho gốc ghép mẫu thành batch; vì mọi mẫu đã có đúng 60 ngày sau <code>CutOrPad</code>, không cần đệm thêm trong batch.</p>
+<p>Pickle là định dạng có thể chạy mã khi đọc. Điều này chấp nhận được với dữ liệu huấn luyện, vì file đến từ nguồn tin cậy (Zenodo) và chỉ đọc trong notebook. Ở API thì không: người dùng gửi file <code>.npz</code>, đọc bằng <code>allow_pickle=False</code> ([[inputrules]]). Ranh giới tin cậy này được ghi bằng chú thích ngay tại chỗ gọi <code>pickle.load</code> trong script cắt fixture và các script thống kê, ví dụ <code># trusted local dataset, never user uploads</code>.</p>
+
 <h2>Hiện thực mô hình</h2>
 <h3>Lớp TSViT_DINOv3</h3>
 <p>Mô hình nằm trong file mới <code>models/TSViT/TSViT_dinov3.py</code> và dùng lại lớp <code>Transformer</code> của <code>TSViTdense.py</code>. Phần chính của <code>forward</code>:</p>
@@ -90,6 +138,35 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <h3>Chuẩn bị</h3>
 <p>Dữ liệu và mã được đưa lên Kaggle dưới dạng bốn Kaggle Dataset, tải lên một lần: mã nguồn (tạo bằng <code>git archive</code>), PASTIS24, DINOv3 (mã tại commit <code>6876159</code> và file weights), và checkpoint TSViT gốc. Notebook sao chép mã sang thư mục ghi được, cài thư viện thiếu, thay các đường dẫn giữ chỗ <code>/kaggle/input/&lt;dataset-...&gt;</code> bằng đường dẫn thật, rồi chạy self-check và đọc thử một batch trước khi huấn luyện.</p>
 
+<h3 data-ref="sec-loop">Vòng lặp huấn luyện</h3>
+<p>Dự án không viết vòng lặp huấn luyện mới mà dùng <code>train_and_eval/segmentation_training_transf.py</code> của kho gốc, chỉ thêm cờ <code>--test_only</code>. Hiểu đúng vòng lặp này là cần thiết để đọc log. Một bước huấn luyện:</p>
+<pre class="code" data-lang="python">def train_step(net, sample, loss_fn, optimizer, device, loss_input_fn):
+    optimizer.zero_grad()
+    outputs = net(sample['inputs'].to(device))
+    outputs = outputs.permute(0, 2, 3, 1)
+    ground_truth = loss_input_fn(sample, device)
+    loss = loss_fn['mean'](outputs, ground_truth)
+    loss.backward()
+    optimizer.step()
+    return outputs, ground_truth, loss
+</pre>
+<p>Phần vòng ngoài (rút gọn) cho thấy ba điều quan trọng: đánh giá chạy mỗi <code>eval_steps</code> bước, <code>best.pth</code> chỉ được ghi khi mIoU macro tăng, và lịch học chỉ được cập nhật một lần sau mỗi epoch:</p>
+<pre class="code" data-lang="python">for epoch in range(start_epoch, start_epoch + num_epochs):
+    for step, sample in enumerate(dataloaders['train']):
+        abs_step = start_global + (epoch - start_epoch) * num_steps_train + step
+        logits, ground_truth, loss = train_step(net, sample, loss_fn, ...)
+        ...
+        if abs_step % eval_steps == 0:
+            eval_metrics = evaluate(net, dataloaders['eval'], loss_fn, config)
+            if eval_metrics[1]['macro']['IOU'] &gt; BEST_IOU:
+                torch.save(net.state_dict(), "%s/best.pth" % (save_path))
+                BEST_IOU = eval_metrics[1]['macro']['IOU']
+            net.train()
+    scheduler.step_update(abs_step)    # once per epoch (trích; rút gọn)
+</pre>
+<p>Dòng cuối giải thích hiện tượng epoch 1 không học: <code>step_update</code> nằm ngoài vòng lặp bước, nên trong suốt epoch đầu learning rate giữ giá trị khởi đầu <code>lr_start = 1e-8</code>. Lịch cosine với 3 epoch khởi động vì vậy thực chất là một hàm bậc thang theo epoch. Dự án giữ nguyên hành vi này để so sánh được với TSViT gốc, và ghi lại thành hạn chế.</p>
+<p><code>get_net_trainable_params</code> trả về toàn bộ tham số của mô hình, kể cả backbone DINOv3. Bộ tối ưu AdamW vì vậy “nhìn thấy” 21,6 triệu tham số đóng băng, nhưng bỏ qua chúng vì gradient luôn là <code>None</code>. Phép so sánh 188/188 tensor sau huấn luyện (mục [[sec-t9]]) là bằng chứng trực tiếp rằng cơ chế này đúng.</p>
+
 <h3>Đo thử và chốt lịch huấn luyện (T8)</h3>
 <table>
 <caption>Kết quả smoke benchmark T8 trên Kaggle, 1 × T4</caption>
@@ -102,7 +179,7 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <tr><td>Quyết định</td><td><code>num_epochs: 30</code>, <code>num_warmup_epochs: 3</code>, để vừa một phiên 12 giờ kèm thời gian đánh giá</td></tr>
 </table>
 
-<h3>Run T9: khởi tạo ấm, 30 epoch</h3>
+<h3 data-ref="sec-t9">Run T9: khởi tạo ấm, 30 epoch</h3>
 <figure>
 <img src="img/ch3-learning-curves.png" style="width:100%">
 <figcaption data-ref="curves">Đường học của run T9: loss huấn luyện và eval (trái), mIoU và OA trên tập eval (phải)</figcaption>
@@ -195,6 +272,56 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 <p>[[confidence]] trả lời câu hỏi: trạng thái OK và UNCERTAIN của API có ý nghĩa không? Với ngưỡng 0,80, 57 trong 300 cửa sổ (19%) nhận UNCERTAIN. Accuracy trung bình của nhóm này là 64,3%, so với 82,3% của 243 cửa sổ OK. Hệ số tương quan giữa confidence và accuracy là 0,51. Ngưỡng vì vậy có ích: nó đưa phần lớn cửa sổ yếu sang để người dùng kiểm tra.</p>
 <p>Tuy nhiên ngưỡng không phải bảo đảm. 18 cửa sổ có trạng thái OK mà accuracy dưới 50%. Confidence là softmax của một mô hình chưa hiệu chỉnh, và mục [[sec-attacks:n]] cho thấy kẻ tấn công còn có thể giữ confidence cao trong khi làm sai gần hết bản đồ. Model card ghi rõ hạn chế này.</p>
 
+<h3 data-ref="sec-tiles">Phân bố lỗi theo cửa sổ và theo vùng</h3>
+<figure>
+<img src="img/ch3-window-hist.png" style="width:92%">
+<figcaption data-ref="winhist">Phân bố accuracy của 300 cửa sổ fold 5, khoảng 5 điểm phần trăm</figcaption>
+</figure>
+<p>OA 79,4% là trung bình theo pixel; người dùng app lại nhìn từng vùng nhỏ. [[winhist]] cho thấy phân bố lệch: trung vị theo cửa sổ là 85,9%, 113 cửa sổ (38%) đạt từ 90% trở lên, nhưng 29 cửa sổ (10%) dưới 50% và thấp nhất chỉ 4,4%. Nói cách khác, mô hình phần lớn làm tốt, và lỗi tập trung ở một số ít cửa sổ rất kém.</p>
+<p>Để tìm những cửa sổ kém nằm ở đâu, <code>eval_classes.py</code> được mở rộng để lưu ma trận nhầm lẫn riêng cho từng giá trị T. Vì mỗi vùng ảnh của PASTIS24 có đúng một danh sách ngày ([[sec-tilecal]]), T xác định vùng: 43 ngày là vùng 1, 61 là vùng 2, 46 là vùng 3, 38 là vùng 4. Chạy lại cho cùng OA và mIoU đến bốn chữ số.</p>
+<table>
+<caption data-ref="tiletable">Độ chính xác của best.pth theo vùng ảnh trên 300 cửa sổ fold 5</caption>
+<tr><th>Vùng</th><th>T</th><th>Cửa sổ</th><th>OA</th><th>Accuracy TB cửa sổ</th><th>Confidence TB</th><th>UNCERTAIN</th><th>IoU đồng cỏ</th></tr>
+<tr><td>1</td><td>43</td><td>75</td><td>82,7%</td><td>82,5%</td><td>0,880</td><td>14,7%</td><td>68,0%</td></tr>
+<tr><td>2</td><td>61</td><td>91</td><td class="bad">71,0%</td><td>70,5%</td><td>0,862</td><td>24,2%</td><td class="bad">24,2%</td></tr>
+<tr><td>3</td><td>46</td><td>83</td><td>81,2%</td><td>80,7%</td><td>0,888</td><td>16,9%</td><td>66,8%</td></tr>
+<tr><td>4</td><td>38</td><td>51</td><td>86,0%</td><td>85,6%</td><td>0,884</td><td>19,6%</td><td>68,1%</td></tr>
+</table>
+<p>[[tiletable]] cho thấy vùng 2 kém hẳn ba vùng còn lại, thấp hơn 10 đến 15 điểm OA. Ba giả thuyết dễ nghĩ đến đều bị dữ liệu bác bỏ:</p>
+<ul>
+<li><b>Mây:</b> vùng 2 có tỉ lệ ảnh sáng thấp nhất trong bốn vùng, 7,1% so với 17-23% ([[sec-clouds]]).</li>
+<li><b>Số ngày:</b> vùng 2 có nhiều ngày nhất (61), và chỉ mất một ảnh ngày 365 khi cắt về 60.</li>
+<li><b>Nhiều loại cây trong một cửa sổ:</b> cửa sổ vùng 2 có trung bình 1,65 loại cây, ít nhất trong bốn vùng.</li>
+</ul>
+<p>Giải thích đúng nằm ở cơ cấu cây trồng. Ở vùng 2, nho chiếm 8,2% pixel có nhãn, lúa mì cứng 5,2% và rau, hoa, quả 4,2%; cả ba đều thuộc nhóm lớp khó ở [[iou]]. Đồng cỏ, lớp dễ thứ hai ở các vùng khác, chỉ chiếm 8,4% (so với 19-25%) và lại bị nhầm nặng: 51,5% pixel đồng cỏ ở vùng 2 bị dự đoán là nền, trong khi ở ba vùng kia tỉ lệ này là 15-18%. Như vậy đồng cỏ ở vùng 2 trông khác đồng cỏ mà mô hình đã học ở phần lớn dữ liệu huấn luyện.</p>
+<table class="small">
+<caption data-ref="tileclass">Tỉ lệ pixel có nhãn (%) và IoU (%) của từng lớp theo vùng; “—”: lớp không có pixel nhãn trong vùng</caption>
+<tr><th rowspan="2" style="width:28%">Lớp</th><th colspan="2">Vùng 1 (T = 43)</th><th colspan="2">Vùng 2 (T = 61)</th><th colspan="2">Vùng 3 (T = 46)</th><th colspan="2">Vùng 4 (T = 38)</th></tr>
+<tr><th>Tỉ lệ</th><th>IoU</th><th>Tỉ lệ</th><th>IoU</th><th>Tỉ lệ</th><th>IoU</th><th>Tỉ lệ</th><th>IoU</th></tr>
+<tr><td>0. Nền</td><td>26,7</td><td>63,9</td><td>58,2</td><td>69,9</td><td>43,8</td><td>71,9</td><td>48,0</td><td>79,5</td></tr>
+<tr><td>1. Đồng cỏ</td><td>24,8</td><td>68,0</td><td>8,4</td><td>24,2</td><td>25,3</td><td>66,8</td><td>19,4</td><td>68,1</td></tr>
+<tr><td>2. Lúa mì mùa đông</td><td>15,2</td><td>81,7</td><td>0,8</td><td>0,7</td><td>7,4</td><td>71,6</td><td>9,5</td><td>87,6</td></tr>
+<tr><td>3. Ngô</td><td>14,2</td><td>84,6</td><td>1,0</td><td>31,7</td><td>7,8</td><td>75,0</td><td>8,6</td><td>79,1</td></tr>
+<tr><td>4. Lúa mạch mùa đông</td><td>5,2</td><td>81,9</td><td>0,4</td><td>30,2</td><td>2,9</td><td>81,0</td><td>1,8</td><td>85,5</td></tr>
+<tr><td>5. Cải dầu mùa đông</td><td>4,8</td><td>82,9</td><td>—</td><td>—</td><td>4,3</td><td>92,1</td><td>3,1</td><td>92,9</td></tr>
+<tr><td>6. Lúa mạch xuân</td><td>1,0</td><td>39,0</td><td>0,9</td><td>19,7</td><td>—</td><td>—</td><td>0,2</td><td>14,4</td></tr>
+<tr><td>7. Hướng dương</td><td>—</td><td>—</td><td>3,8</td><td>48,7</td><td>0,3</td><td>48,8</td><td>1,8</td><td>70,6</td></tr>
+<tr><td>8. Nho</td><td>—</td><td>—</td><td>8,2</td><td>46,4</td><td>2,7</td><td>32,8</td><td>1,0</td><td>6,5</td></tr>
+<tr><td>9. Củ cải đường</td><td>2,6</td><td>77,2</td><td>0,8</td><td>95,4</td><td>—</td><td>—</td><td>3,2</td><td>91,2</td></tr>
+<tr><td>10. Lúa mì lai</td><td>1,3</td><td>53,8</td><td>—</td><td>—</td><td>0,4</td><td>25,1</td><td>0,3</td><td>0,0</td></tr>
+<tr><td>11. Lúa mì cứng</td><td>0,2</td><td>0,0</td><td>5,2</td><td>65,9</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>12. Rau, hoa, quả</td><td>&lt;0,1</td><td>10,5</td><td>4,2</td><td>31,6</td><td>—</td><td>—</td><td>&lt;0,1</td><td>0,0</td></tr>
+<tr><td>13. Khoai tây</td><td>1,0</td><td>85,6</td><td>—</td><td>—</td><td>0,5</td><td>34,7</td><td>0,3</td><td>1,1</td></tr>
+<tr><td>14. Cây họ đậu làm thức ăn</td><td>1,0</td><td>14,3</td><td>3,0</td><td>27,5</td><td>1,8</td><td>11,7</td><td>0,6</td><td>0,0</td></tr>
+<tr><td>15. Đậu tương</td><td>—</td><td>—</td><td>&lt;0,1</td><td>0,0</td><td>1,3</td><td>86,3</td><td>1,4</td><td>73,9</td></tr>
+<tr><td>16. Vườn cây ăn quả</td><td>0,8</td><td>0,0</td><td>3,6</td><td>31,6</td><td>0,4</td><td>0,0</td><td>—</td><td>—</td></tr>
+<tr><td>17. Ngũ cốc hỗn hợp</td><td>1,2</td><td>2,6</td><td>0,2</td><td>0,0</td><td>0,8</td><td>35,1</td><td>0,8</td><td>0,0</td></tr>
+<tr><td>18. Cao lương</td><td>—</td><td>—</td><td>1,2</td><td>5,2</td><td>0,4</td><td>0,0</td><td>0,1</td><td>0,0</td></tr>
+</table>
+<p>[[tileclass]] cho thấy rõ hơn: vùng 2 gần như là một vùng nông nghiệp khác. Lúa mì mùa đông, lớp lớn thứ ba ở vùng 1 và 4, chỉ chiếm 0,8% ở vùng 2, còn lúa mì cứng chiếm 5,2%. Ở vùng 2, IoU của lúa mì mùa đông chỉ 0,7%: trong 352 pixel lúa mì mùa đông của vùng, 157 bị đoán là nền và 141 bị đoán là lúa mì cứng. Mô hình đã học “lúa mì ở vùng 2 thường là lúa mì cứng”, nên gặp lúa mì mềm ở đây nó vẫn đoán lúa mì cứng. Ngược lại, củ cải đường đạt IoU trên 77% ở cả ba vùng có lớp này: lớp có đường mùa vụ riêng biệt thì bền với khác biệt vùng.</p>
+<p>Bảng cũng nhắc rằng IoU của lớp hiếm trong một vùng có độ bất định lớn. Giá trị 0,0% cho lúa mì lai ở vùng 4 dựa trên 0,3% của khoảng 28 nghìn pixel, tức chưa đến 100 pixel, có thể thuộc một hoặc hai thửa. Kết luận theo vùng ở trên chỉ dựa vào các lớp chiếm từ vài phần trăm trở lên.</p>
+<p>Phát hiện này có hai hệ quả thực tế. Thứ nhất, confidence có phản ứng đúng hướng: tỉ lệ UNCERTAIN ở vùng 2 là 24,2%, cao nhất trong bốn vùng. Thứ hai, một con số OA chung che mất sự khác biệt theo địa phương. Nếu triển khai cho một vùng có cơ cấu cây khác, cần đánh giá lại trên dữ liệu của chính vùng đó trước khi tin bản đồ, đúng như hướng giám sát tỉ lệ UNCERTAIN ở Chương 4.</p>
+
 <h2>Hiện thực API suy luận</h2>
 <h3>Predictor</h3>
 <p><code>api/predictor.py</code> gói mô hình và tiền xử lý. Lớp này nhận cửa sổ thô, đưa qua đúng phép biến đổi của lúc huấn luyện, chạy mô hình và trả bản đồ lớp cùng confidence:</p>
@@ -210,6 +337,22 @@ x = x + temporal_pos_embedding.unsqueeze(1)
 </pre>
 <p>Phép biến đổi của PASTIS cần nhãn, nên predictor truyền một bản đồ nhãn toàn 0; nhãn này không dùng đến khi suy luận. Khi khởi động, <code>from_env</code> dựng DINOv3 từ mã nguồn cục bộ với <code>pretrained=False</code> rồi nạp checkpoint với <code>strict=True</code>. Bộ nhớ đỉnh khi suy luận một cửa sổ trên CPU là 889 MB (model card).</p>
 
+<h3 data-ref="sec-profile">Thời gian suy luận theo tầng</h3>
+<p>Để biết nên tối ưu chỗ nào, <code>docs/report/urd/profile_infer.py</code> đo thời gian của từng tầng trong một lần <code>Predictor.predict</code> trên CPU của máy phát triển (10 luồng), với cửa sổ fixture 43 ngày. Script gắn hook vào các tầng của mô hình, chạy một lần làm nóng rồi lấy trung vị của 10 lần; dữ liệu lưu ở <code>data/profile.json</code>.</p>
+<table>
+<caption data-ref="profile">Thời gian từng tầng của một lần suy luận trên CPU (trung vị 10 lần)</caption>
+<tr><th style="width:44%">Tầng</th><th style="width:18%">ms</th><th>Tỉ lệ</th></tr>
+<tr><td>DINOv3 (<code>forward_features</code>, 60 khung)</td><td>1.227,9</td><td>90,2%</td></tr>
+<tr><td>Transformer thời gian (4 khối)</td><td>82,3</td><td>6,1%</td></tr>
+<tr><td>Transformer không gian (4 khối)</td><td>29,0</td><td>2,1%</td></tr>
+<tr><td>Lớp chiếu <code>to_patch_embedding</code></td><td>4,2</td><td>0,3%</td></tr>
+<tr><td>Đầu MLP</td><td>0,4</td><td>0,0%</td></tr>
+<tr><td>Còn lại (biến đổi PASTIS, phóng ảnh, softmax)</td><td>16,9</td><td>1,2%</td></tr>
+<tr><td><b>Tổng</b></td><td><b>1.360,7</b></td><td>100%</td></tr>
+</table>
+<p>[[profile]] cho thấy toàn bộ bài toán hiệu năng nằm ở DINOv3: 90% thời gian, trong khi phần được huấn luyện chỉ chiếm 8,5%. Có một lãng phí rõ ràng: cửa sổ có 43 ngày được đệm thành 60, nên 17 khung đệm (28%) cũng đi qua DINOv3. Mọi khung đệm đều bằng 0 sau chuẩn hóa, nên cho cùng một ảnh đầu vào và cùng token. Tính token cho một khung đệm rồi dùng lại sẽ bớt khoảng 17/60 thời gian của DINOv3, tức khoảng 350 ms mỗi request với cửa sổ 43 ngày, mà kết quả không đổi. Tối ưu này chưa được làm; nó được ghi vào hướng phát triển.</p>
+<p>Tổng 1,36 s thấp hơn p50 2,3 s trong model card Hai phép đo làm ở hai thời điểm khác nhau trên cùng laptop; phép đo này chỉ tính <code>predict</code> sau khi làm nóng, và tải nền của máy thay đổi giữa các lần đo (xem phân tích k6 ở Chương 4). Vì vậy tỉ lệ giữa các tầng đáng tin hơn con số tuyệt đối.</p>
+
 <h3>Kiểm tra đầu vào</h3>
 <p>Hàm <code>read_window</code> hiện thực toàn bộ luật ở [[inputrules]] theo thứ tự rẻ trước, đắt sau. Đoạn chặn decompression bomb đọc kích thước khai báo trong thư mục zip, trước khi giải nén:</p>
 <pre class="code" data-lang="python">d = np.load(io.BytesIO(raw), allow_pickle=False)   # never unpickle uploads
@@ -223,6 +366,21 @@ with d:
 
 <h3>Smoke test</h3>
 <p><code>scripts/smoke_api.py</code> là kiểm tra hợp đồng dùng chung cho máy cục bộ và CI. Script chờ <code>/health</code> tối đa 180 s, rồi kiểm bảy điều: health trả <code>ok</code> và có <code>model_version</code>; <code>/predict</code> với fixture trả 200; <code>status</code> là OK hoặc UNCERTAIN; <code>pred</code> là 24 × 24; mọi giá trị trong 0..18; <code>model_version</code> khớp với health; file rác trả 422. Script thoát mã 1 nếu một điều sai, nên CI dừng ngay.</p>
+<p>Script chỉ dùng thư viện chuẩn của Python, kể cả phần gửi file multipart, để chạy được trên runner CI và trong mọi image mà không cài thêm gì. Phần kiểm tra chính:</p>
+<pre class="code" data-lang="python">status, body = post_file(base + '/predict', args.fixture)
+pred = body.get('pred') or []
+check(status == 200, '/predict returns 200 (got %d)' % status)
+check(body.get('status') in ('OK', 'UNCERTAIN'),
+      '/predict status OK or UNCERTAIN (got %s)' % body.get('status'))
+check(len(pred) == 24 and all(len(r) == 24 for r in pred), 'pred is 24x24')
+check(all(0 &lt;= v &lt;= 18 for r in pred for v in r), 'pred values in 0..18')
+check(body.get('model_version') == health.get('model_version'),
+      'model_version matches /health')
+# this script is not an .npz: must be rejected before the model
+status, body = post_file(base + '/predict', __file__)
+check(status == 422, 'invalid file rejected with 422 (got %d)' % status)
+</pre>
+<p>Kiểm tra cuối gửi chính file mã nguồn của script làm “file rác”. Cách này không cần thêm fixture nào và bảo đảm file gửi đi chắc chắn không phải <code>.npz</code>. Hàm <code>check</code> in PASS hoặc FAIL cho từng điều và gom lỗi lại, nên một lần chạy cho biết mọi điều sai chứ không dừng ở điều sai đầu tiên.</p>
 
 <h2>Hiện thực app demo</h2>
 <h3>Tính sẵn dự đoán</h3>
@@ -237,9 +395,158 @@ with d:
 
 <h3>Lõi demo và giao diện</h3>
 <p><code>app/demo_core.py</code> chỉ dùng numpy, nên test được trên CI mà không cần Streamlit hay bản đồ. Các hàm chính: <code>stitch</code> ghép 25 cửa sổ, <code>clip_roi</code> cắt vùng chọn theo biên ô, <code>area_table</code> đếm pixel theo lớp và đổi sang ha, <code>to_lonlat</code> và <code>roi_from_lonlat</code> đổi giữa pixel và tọa độ bản đồ bằng ma trận affine, <code>warp</code> chiếu bản đồ lớp lên khung bản đồ. Self-check <code>python -m app.demo_core</code> kiểm: cửa sổ j nằm đúng vị trí hàng <code>j // 5</code>, cột <code>j % 5</code>; tổng diện tích các lớp (gồm nền) bằng diện tích vùng chọn; vùng chọn chạm biên không gây lỗi.</p>
+<p>Hàm <code>stitch</code> ghép lưới 5 × 5 cửa sổ chỉ bằng <code>reshape</code> và <code>moveaxis</code>, không có vòng lặp, và nhận được mọi trục phụ ở giữa (ví dụ trục kênh màu):</p>
+<pre class="code" data-lang="python">def stitch(windows):
+    """(25, ..., 24, 24) windows in row-major grid order -&gt; (..., 120, 120)"""
+    w = np.asarray(windows)
+    lead = w.shape[1:-2]
+    w = w.reshape((GRID, GRID) + lead + (WIN, WIN))
+    w = np.moveaxis(w, (0, 1), (-4, -2))          # (..., GRID, WIN, GRID, WIN)
+    return w.reshape(lead + (GRID * WIN, GRID * WIN))
+</pre>
+<p>Ảnh ghép rộng 120 pixel chứ không phải 128 như ô PASTIS gốc: <code>data2windows.py</code> cắt 5 × 5 cửa sổ 24 pixel không chồng nhau, nên 8 hàng và 8 cột cuối của mỗi ô không có trong PASTIS24. App vì vậy hiển thị 1,2 × 1,2 km thay vì 1,28 × 1,28 km. Ma trận affine trong <code>app/add_geo.py</code> được tính từ ba góc của ô 128 pixel, nên góc trên trái của phần 120 pixel trùng với góc của ô gốc và tọa độ không bị lệch.</p>
+<p>Bảng diện tích đếm pixel theo lớp trong vùng chọn rồi nhân với 0,01 ha (một pixel 10 m × 10 m):</p>
+<pre class="code" data-lang="python">def area_table(pred, roi):
+    """crop rows (class_id, name, ha) inside roi sorted by area,
+    total ha, background ha"""
+    x0, y0, x1, y1 = clip_roi(roi, pred.shape)
+    counts = np.bincount(pred[y0:y1, x0:x1].ravel(),
+                         minlength=len(CLASS_NAMES))
+    rows = [(c, CLASS_NAMES[c], counts[c] * PIXEL_HA)
+            for c in range(1, len(CLASS_NAMES)) if counts[c]]
+    rows.sort(key=lambda r: -r[2])
+    return rows, counts.sum() * PIXEL_HA, counts[0] * PIXEL_HA
+</pre>
+<p>Diện tích tính theo pixel dự đoán, nên sai số của nó chính là sai số của bản đồ. Với OA khoảng 79%, một vùng chọn nhỏ có thể lệch đáng kể so với diện tích khai báo; app đặt tiêu đề “Result (prediction)” cho bản đồ dự đoán và hiện nhãn thật bên cạnh để người dùng tự đối chiếu.</p>
 <p><code>app/crop_recognition_app.py</code> dựng giao diện ở mục [[sec-ui:n]]: hai cột, bản đồ folium với ảnh nền Esri, công cụ vẽ hình chữ nhật, và trạng thái trong <code>st.session_state</code>. Test <code>tests/test_app.py</code> dùng Streamlit AppTest để chạy app không cần trình duyệt, với bốn kịch bản: app hiển thị với dữ liệu demo thật; bấm Analyze thì xuất hiện "Result (prediction)"; thiếu file dữ liệu thì báo lỗi; dữ liệu thiếu tọa độ thì báo lỗi.</p>
 
-<h2>Kết quả kiểm thử</h2>
+<h3 data-ref="sec-appstate">Quản lý trạng thái của app</h3>
+<p>Streamlit chạy lại toàn bộ script mỗi khi người dùng tương tác. Mọi thứ cần nhớ giữa hai lần chạy vì vậy phải nằm trong <code>st.session_state</code>. App dùng sáu khóa, liệt kê ở [[appstate]]; mỗi tương tác ở [[sec-ui]] chỉ là một phép đổi giá trị các khóa này.</p>
+<table>
+<caption data-ref="appstate">Các khóa trạng thái của app demo</caption>
+<tr><th style="width:15%">Khóa</th><th style="width:32%">Ý nghĩa</th><th>Đổi khi</th></tr>
+<tr><td><code>region</code></td><td>Ô đang chọn trong hộp chọn</td><td>Người dùng chọn trong hộp, hoặc bấm một viền trắng trên bản đồ (qua <code>goto</code>)</td></tr>
+<tr><td><code>goto</code></td><td>Ô vừa được bấm trên bản đồ, chờ áp dụng</td><td>Đặt khi bấm viền; được lấy ra và xóa ở đầu lần chạy sau</td></tr>
+<tr><td><code>patch</code></td><td>Chỉ số ô ở lần chạy trước</td><td>Khác <code>region</code>: đặt lại vùng chọn và bỏ kết quả phân tích</td></tr>
+<tr><td><code>roi</code></td><td>Vùng chọn <code>(x, y, w, h)</code> theo pixel</td><td>Vẽ hình chữ nhật, bấm Whole region hoặc Reselect area</td></tr>
+<tr><td><code>analyzed</code></td><td>Đã bấm Analyze hay chưa</td><td>Bấm Analyze (thành <code>True</code>); đổi ô (thành <code>False</code>)</td></tr>
+<tr><td><code>map_gen</code></td><td>Số thế hệ của bản đồ</td><td>Tăng mỗi khi vùng chọn bị đặt lại, để xóa hình đã vẽ</td></tr>
+</table>
+<p>Hai khóa <code>goto</code> và <code>map_gen</code> tồn tại vì hai ràng buộc của Streamlit. Giá trị của một widget không được sửa sau khi widget đã vẽ trong cùng lần chạy, nên khi bấm ô trên bản đồ (vẽ sau hộp chọn), app ghi tạm vào <code>goto</code>, gọi <code>st.rerun()</code>, và ở đầu lần chạy mới mới chép sang <code>region</code>:</p>
+<pre class="code" data-lang="python">state = st.session_state
+if state.get('goto'):       # patch clicked on the map; the selectbox value
+    state['region'] = state.pop('goto')   # can only change before it is drawn
+state.setdefault('roi', DEFAULT_ROI)
+state.setdefault('map_gen', 0)  # bumped to clear rectangles drawn on the map
+</pre>
+<p>Thành phần bản đồ <code>st_folium</code> giữ hình chữ nhật đã vẽ chừng nào khóa của nó không đổi. Gắn <code>map_gen</code> vào khóa (<code>'map-%d-%d' % (i, state['map_gen'])</code>) là cách duy nhất để xóa hình cũ khi người dùng bấm Reselect area. Khi người dùng vẽ, tọa độ kinh vĩ của hình được đổi ngược về pixel bằng <code>roi_from_lonlat</code>, dùng cùng ma trận affine với lớp phủ, nên vùng trên bản đồ và vùng được tính diện tích luôn trùng nhau.</p>
+
+<h3>Test hệ thống bằng AppTest</h3>
+<p><code>streamlit.testing.v1.AppTest</code> chạy script của app trong tiến trình test, không cần trình duyệt, và cho phép đọc widget, bấm nút. Bốn test trong <code>tests/test_app.py</code> chạy trên dữ liệu demo thật đã commit. Hai test chính:</p>
+<pre class="code" data-lang="python">def test_renders_with_real_demo_data(monkeypatch):
+    at = run_app(monkeypatch)
+    assert not at.exception
+    assert not at.error
+    assert at.title[0].value == 'Crop recognition'
+    assert len(at.selectbox(key='region').options) == 25
+
+
+def test_analyze_shows_result_table(monkeypatch):
+    at = run_app(monkeypatch)
+    at.button(key='analyze').click().run()
+    assert not at.exception
+    assert any('Result (prediction)' in m.value for m in at.markdown)
+    assert len(at.get('image')) == 3     # RGB, prediction, ground truth
+</pre>
+<p>Hai test còn lại trỏ biến môi trường <code>DEMO_DATA</code> tới một file không tồn tại và một file thiếu tọa độ, rồi kiểm app báo lỗi rõ ràng thay vì đổ stack trace. AppTest không điều khiển được bản đồ folium (thành phần JavaScript), nên thao tác vẽ và bấm trên bản đồ không có test tự động; phần logic sau thao tác đó (<code>roi_from_lonlat</code>, <code>clip_roi</code>) được kiểm bằng unit test trong <code>tests/test_demo_core.py</code>.</p>
+
+<h2 data-ref="sec-testimpl">Hiện thực bộ test</h2>
+<h3>Fixture dữ liệu</h3>
+<p>Mọi test cần dữ liệu thật đều đọc từ hai file do <code>scripts/make_fixture.py</code> cắt ra từ <code>pastis24.zip</code>, nên không test nào cần toàn bộ bộ dữ liệu 60.825 file.</p>
+<table>
+<caption data-ref="fixtures">Hai file fixture của bộ test</caption>
+<tr><th style="width:24%">File</th><th style="width:30%">Nội dung</th><th>Dùng cho, cách lưu</th></tr>
+<tr><td><code>window.npz</code> (381 KB)</td><td>Cửa sổ 0 của một ô demo: <code>img</code> (43, 10, 24, 24), <code>doy</code></td><td>Smoke test, TC-07, TC-09, k6. Commit vào Git; vì cửa sổ thuộc ô demo, dự đoán qua API so được với dự đoán tính sẵn của app</td></tr>
+<tr><td><code>eval_windows.npz</code> (124 MiB)</td><td>300 cửa sổ có nhãn, cách đều trong danh sách fold 5</td><td>TC-06, TC-08, đánh giá theo lớp và theo vùng. Không commit (<code>.gitignore</code>); tạo lại bằng lệnh <code>--eval 300</code></td></tr>
+</table>
+<p>Cửa sổ thứ i của file đánh giá là phần tử <code>i × n / 300</code> trong danh sách fold 5, với n là độ dài danh sách. Cách chọn cách đều này tất định, không cần seed, và trải đều trên mọi ô của fold, nên cả bốn vùng ảnh đều có mặt ([[tiletable]]).</p>
+<h3>Predictor giả cho test mock</h3>
+<p>Test mock thay mô hình bằng một lớp có cùng giao diện với <code>Predictor</code>: thuộc tính <code>model_version</code>, <code>device</code> và phương thức <code>predict(img, doy)</code>. Ba tham số của hàm khởi tạo đủ để giả lập mọi tình huống ở TC-01..05: confidence tùy chọn, thời gian ngủ và ngoại lệ. Biến đếm <code>calls</code> cho phép khẳng định rằng mô hình không bị gọi khi input sai.</p>
+<pre class="code" data-lang="python">class StubPredictor:
+    model_version = 'stub-v0'
+    device = 'cpu'
+
+    def __init__(self, confidence=0.94, sleep=0., error=None):
+        self.confidence, self.sleep, self.error = confidence, sleep, error
+        self.calls = 0
+
+    def predict(self, img, doy):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        time.sleep(self.sleep)
+        pred = np.zeros((24, 24), np.int64)
+        pred[:, 12:] = 2        # soft winter wheat on the right half
+        return pred, self.confidence
+</pre>
+<p><code>create_app</code> nhận predictor, ngưỡng và timeout làm tham số, nên mỗi test dựng một app riêng với <code>TestClient(create_app(stub, ...))</code>, không cần biến môi trường và không cần server thật. Đây là lý do thiết kế cho phép tiêm phụ thuộc ở [[sec-contract]]: nó làm cho 23 test mock chạy trong vài giây trên CI.</p>
+
+<h3>Test biên ngưỡng và input sai</h3>
+<p>TC-02 dùng <code>pytest.mark.parametrize</code> để kiểm đúng bốn giá trị biên đã thiết kế ở [[tcdesign]]. TC-05 cũng tham số hóa, mỗi trường hợp là một file sai cụ thể kèm chú thích:</p>
+<pre class="code" data-lang="python"># TC-02
+@pytest.mark.parametrize('confidence, status', [
+    (0.95, 'OK'), (0.80, 'OK'), (0.79, 'UNCERTAIN'), (0.20, 'UNCERTAIN')])
+def test_status_of(confidence, status):
+    assert status_of(confidence, 0.80) == status
+
+# TC-05 (trích)
+@pytest.mark.parametrize('raw', [
+    b'MZ\x90\x00 not a zip',                      # .exe renamed to .npz
+    npz_bytes(img=np.zeros((5, 10, 24, 24))),     # missing doy
+    npz_bytes(img=np.zeros((5, 9, 24, 24)),
+              doy=np.arange(1, 6)),               # wrong band count
+    b'\x00' * (5 * 2**20 + 1),                    # larger than 5 MB
+    ...
+])
+</pre>
+
+<h3>Test trên mô hình thật</h3>
+<p>Test AI đọc 300 cửa sổ từ <code>tests/fixtures/eval_windows.npz</code> một lần (fixture phạm vi module), gửi từng cửa sổ qua API thật bằng <code>TestClient</code>, và dùng chung kết quả cho TC-06 và TC-08. TC-08 nhân mỗi giá trị phản xạ với một hệ số ngẫu nhiên trong [0,99; 1,01] nhưng giữ nguyên cờ no-data, đúng như bài học hồi quy ở mục [[sec-testresults:n]]:</p>
+<pre class="code" data-lang="python">rng = np.random.default_rng(0)
+agree = []
+for (img, doy, _), (base, _) in zip(windows[:10], preds[:10]):
+    # +-1% reflectance; the no-data flag stays exact
+    noise = np.where(img == NODATA, 1, rng.uniform(0.99, 1.01, img.shape))
+    noisy = (img * noise).astype(np.float32)
+    agree.append((predict(api, noisy, doy)[0] == base).mean())
+record_property('agreement_mean', round(float(np.mean(agree)), 4))
+assert np.mean(agree) &gt;= 0.95
+</pre>
+<p><code>record_property</code> ghi số đo thật vào file JUnit XML. Nhờ vậy bằng chứng của mỗi lần chạy không chỉ là PASS hay FAIL mà còn có con số, ví dụ <code>agreement_mean = 0.979</code>, và báo cáo lấy số từ file này thay vì chép tay.</p>
+
+<h3>Test tấn công: decompression bomb</h3>
+<p>Tạo một file bomb thật trong bộ nhớ test là bài toán khó: nếu tạo mảng 920 MB rồi nén, chính test sẽ tốn 920 MB. Hàm <code>bomb</code> ghi thẳng header <code>.npy</code> rồi ghi từng khối 1 MB số 0 vào luồng zip, nên test chỉ giữ khoảng 1 MB:</p>
+<pre class="code" data-lang="python">def bomb(n_dates=20000):
+    """~1 MB .npz whose img is float64 (n_dates, 10, 24, 24),
+    ~920 MB once decompressed; streamed, never held in memory here"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        with z.open('img.npy', 'w', force_zip64=True) as f:
+            np.lib.format.write_array_header_1_0(f, {
+                'descr': '&lt;f8', 'fortran_order': False,
+                'shape': (n_dates, 10, 24, 24)})
+            chunk = bytes(2**20)
+            left = n_dates * 10 * 24 * 24 * 8
+            while left:
+                f.write(chunk[:min(left, len(chunk))])
+                left -= min(left, len(chunk))
+        with z.open('doy.npy', 'w') as f:
+            np.save(f, np.arange(1, 6))
+    return buf.getvalue()
+</pre>
+<p>Test đo bộ nhớ cấp phát đỉnh của server bằng <code>tracemalloc</code> trong lúc gửi file, và yêu cầu ba điều: mã 422, predictor không bị gọi, và đỉnh dưới 50 MB. Trước bản sửa, đỉnh đo được là 883 MB; sau bản sửa là 3 MB ([[atkresults]]). Đo bộ nhớ thay vì chỉ đo mã trả về là điểm mấu chốt: bản chưa sửa cũng trả 422, nhưng chỉ sau khi đã giải nén toàn bộ.</p>
+
+<h2 data-ref="sec-testresults">Kết quả kiểm thử</h2>
 <p>Mười test case ở [[tcdesign]] được chạy trên mã cuối cùng, sau khi đã sửa các lỗ hổng ở mục [[sec-attacks:n]]. Kết quả đo ngày 14 và 15/11/2026; file bằng chứng nằm trong <code>docs/report/qa/</code>.</p>
 <table class="req">
 <caption>Kết quả 10 test case kiểm thử</caption>
@@ -261,7 +568,7 @@ with d:
 <h2 data-ref="sec-attacks">Kết quả tấn công</h2>
 <h3>Tổng hợp trước và sau khi sửa</h3>
 <table class="req">
-<caption>Kết quả 10 test case tấn công, trước và sau khi sửa</caption>
+<caption data-ref="atkresults">Kết quả 10 test case tấn công, trước và sau khi sửa</caption>
 <tr><th style="width:9%">ID</th><th style="width:16%">Tấn công</th><th>Trước khi sửa</th><th style="width:28%">Sau khi sửa</th></tr>
 <tr><td>ATK-01</td><td>FGSM</td><td>Accuracy 80,8% còn 57,1%; 29,5% pixel đổi lớp; UNCERTAIN 1/20</td><td class="bad">Chưa sửa, rủi ro còn lại</td></tr>
 <tr><td>ATK-02</td><td>PGD 10 bước</td><td>Accuracy 80,8% còn 12,3%; 72,1% pixel đổi lớp; UNCERTAIN 0/20</td><td class="bad">Chưa sửa, rủi ro còn lại</td></tr>
@@ -295,6 +602,24 @@ future = pool.submit(predictor.predict, img, doy)
 future.add_done_callback(release)   # runs on finish, failure or cancel: no leak
 </pre>
 <p>Kết quả giống nhau trong 5/5 lần chạy ATK-09: 5 request được phục vụ, 7 request nhận 503 ngay, không request nào phải chờ đến FALLBACK. TC-10 sau bản sửa không có 503 nào với 5 người dùng đồng thời, tức giới hạn không ảnh hưởng tải bình thường.</p>
+
+<h2 data-ref="sec-incidents">Sự cố trong quá trình xây dựng</h2>
+<p>Không phải lỗi nào cũng được bắt bởi test viết trước. [[buildincidents]] ghi lại các sự cố thật đã gặp khi xây dựng, theo thứ tự thời gian, cùng nguyên nhân gốc và cách xử lý. Mỗi dòng có commit tương ứng, nên có thể kiểm lại bằng <code>git show</code>. Hai sự cố thuộc về triển khai (smoke test demo đỏ trên CI và hàng đợi không vơi khi đo tải) được phân tích ở Chương 4.</p>
+<table>
+<caption data-ref="buildincidents">Các sự cố gặp khi xây dựng, nguyên nhân và cách xử lý</caption>
+<tr><th style="width:23%">Sự cố</th><th style="width:30%">Nguyên nhân gốc</th><th>Cách xử lý</th><th style="width:11%">Commit</th></tr>
+<tr><td>Kaggle không đọc được checkpoint đã tải lên</td><td>Kaggle tự giải nén file <code>.pth</code> (vốn là zip) thành thư mục <code>best/data.pkl</code></td><td>Nén thư mục trở lại thành <code>.pth</code> với <code>ZIP_STORED</code>; ghi cách làm vào <code>KAGGLE.md</code></td><td><code>a751bd3</code></td></tr>
+<tr><td>App trên Streamlit Cloud báo <code>ModuleNotFoundError: folium</code></td><td>Streamlit Cloud không đọc <code>app/requirements.txt</code>, chỉ đọc file ở gốc kho</td><td>Chuyển danh sách thư viện của app lên <code>requirements.txt</code> ở gốc</td><td><code>c6d7343</code></td></tr>
+<tr><td>Bỏ file weights DINOv3 khỏi image</td><td><code>best.pth</code> đã chứa mọi tensor của backbone, file weights riêng là thừa</td><td>Dựng DINOv3 với <code>pretrained=False</code>, nạp checkpoint <code>strict=True</code>; dự đoán trên fixture khớp demo 576/576 pixel</td><td><code>e45bb3f</code></td></tr>
+<tr><td>15 trên 50 cửa sổ test bị 422</td><td>Luật T ≤ 60 quá chặt: một vùng của PASTIS24 có 61 ngày, và predictor vốn đã cắt về 60</td><td>Cho phép T đến 366; thêm test cho T = 61</td><td><code>bfbb0a6</code></td></tr>
+<tr><td>TC-08 nhận 422 sau khi thêm luật miền giá trị</td><td>Nhiễu ±1% biến no-data -10000 thành khoảng -10100</td><td>Sửa test để giữ nguyên no-data; API không đổi</td><td><code>abf5cc5</code></td></tr>
+</table>
+<p>Ba bài học rút ra từ các sự cố này đã thay đổi cách làm ở các phần sau:</p>
+<ul>
+<li><b>Luật kiểm tra đầu vào phải đo trên dữ liệu thật.</b> Luật T ≤ 60 được viết theo cấu hình mô hình chứ không theo dữ liệu, và chặn 30% cửa sổ hợp lệ. Sau sự cố này, mọi luật ở [[inputrules]] đều kèm số đo trên 300 cửa sổ fold 5.</li>
+<li><b>Test tải là test chức năng của hàng đợi.</b> Lỗi hàng đợi (Chương 4) không lộ ra ở bất kỳ test đơn vị nào, vì mỗi test chỉ gửi một request. Chỉ k6 với 5 người dùng đồng thời mới cho thấy công việc bị bỏ rơi vẫn chiếm CPU. TC-03 sau đó được mở rộng để kiểm rằng request chờ phía sau bị hủy.</li>
+<li><b>Môi trường chạy có quy ước riêng.</b> Kaggle, Streamlit Cloud và Docker đều có hành vi không ghi trong tài liệu chính (giải nén file tải lên, chỉ đọc requirements ở gốc, reset kết nối trước khi app sẵn sàng). Mỗi hành vi được ghi lại tại chỗ, trong <code>KAGGLE.md</code> hoặc trong chú thích của workflow, để lần sau không phải tìm lại.</li>
+</ul>
 
 <h2>Tiểu kết chương</h2>
 <p>Chương 3 đã hiện thực toàn bộ thiết kế trong 58 commit. Mô hình <code>TSViT_DINOv3</code> được huấn luyện 30 epoch trong 10,1 giờ trên một T4, đạt mIoU 53,93% và OA 79,55% trên tập test, với backbone giữ nguyên tuyệt đối. Log huấn luyện cho thấy overfit từ khoảng epoch 5 và một lỗi lịch học có sẵn làm epoch 1 không học. API, app demo và các script đều có self-check hoặc test. Cả 10 test case kiểm thử đều pass. Trong 10 loại tấn công, 6 lỗ hổng thật đã được sửa, 2 loại đã an toàn từ đầu, và 2 tấn công đối kháng còn là rủi ro. Chương 4 trình bày việc triển khai hệ thống này.</p>

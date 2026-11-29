@@ -115,6 +115,18 @@ def confidence(ev):
     save(fig, 'ch3-confidence.png')
 
 
+def window_hist(ev):
+    """how window accuracy is spread over the 300 windows: the mean hides a long tail of bad windows"""
+    acc = np.array([a * 100 for a in ev['window_acc'] if a is not None])
+    fig, ax = plt.subplots(figsize=(6.3, 2.8))
+    ax.hist(acc, bins=np.arange(0, 105, 5), color=ACCENT, edgecolor='white', linewidth=1)
+    ax.axvline(np.median(acc), color=INK, linewidth=1.2, linestyle='--')
+    ax.text(np.median(acc) - 1, ax.get_ylim()[1] * 0.92, f'trung vị {np.median(acc):.1f}%', ha='right', fontsize=9)
+    ax.set_xlabel('Accuracy của cửa sổ (%)'), ax.set_ylabel('Số cửa sổ')
+    grid(ax)
+    save(fig, 'ch3-window-hist.png')
+
+
 def attacks():
     # ATK-01/02 on 20 fold 5 windows, eps = 0.03 x band std (docs/report/qa/junit-attack-after.xml)
     names, acc = ['Sạch', 'Nhiễu ngẫu nhiên ±ε', 'FGSM', 'PGD (10 bước)'], [80.8, 71.4, 57.1, 12.3]
@@ -133,4 +145,5 @@ if __name__ == '__main__':
     per_class_iou(ev)
     confusion(ev)
     confidence(ev)
+    window_hist(ev)
     attacks()

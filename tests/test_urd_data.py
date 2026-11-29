@@ -46,6 +46,52 @@ def test_window_accuracy_ignores_void():
     assert load('eval_classes').window_accuracy(np.full((2, 2), 19), pred) is None
 
 
+def test_confusion_skips_void():
+    label = np.array([[0, 1], [19, 1]])
+    pred = np.array([[0, 0], [5, 1]])
+    cm = load('eval_classes').confusion(label, pred)
+    assert cm.shape == (19, 19) and cm.sum() == 3
+    assert cm[0, 0] == 1 and cm[1, 0] == 1 and cm[1, 1] == 1
+
+
+def test_client_example_against_stub_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from api.main import create_app
+    from tests.test_api import StubPredictor, npz_bytes, window
+    path = tmp_path / 'w.npz'
+    path.write_bytes(npz_bytes(**window()))
+    cl = load('client_example')
+    body = cl.predict(TestClient(create_app(StubPredictor())), path)
+    assert body['status'] == 'OK' and body['area_ha'] == {'Background': 2.88, 'Soft winter wheat': 2.88}
+    bad = tmp_path / 'bad.npz'
+    bad.write_bytes(b'not a zip')
+    try:
+        cl.predict(TestClient(create_app(StubPredictor())), bad)
+    except cl.BadWindow as e:
+        assert 'npz' in str(e)
+    else:
+        raise AssertionError('422 must raise BadWindow')
+    busy = iter([503, 200])
+    monkeypatch.setattr(cl.time, 'sleep', lambda s: None)
+    calls = []
+
+    class Busy:
+        def post(self, url, files):
+            calls.append(url)
+            code = next(busy)
+            httpx = __import__('httpx')
+            return httpx.Response(code, json={'status': 'OK'} if code == 200 else {'detail': 'busy'},
+                                  headers={'Retry-After': '10'}, request=httpx.Request('POST', url))
+    assert cl.predict(Busy(), path)['status'] == 'OK' and len(calls) == 2
+
+
+def test_profile_summary_median_and_other():
+    run = {'backbone': 10., 'to_patch_embedding': 1., 'temporal_transformer': 3., 'space_transformer': 2.,
+           'mlp_head': 1., 'total': 20.}
+    med = load('profile_infer').summarize([run, {k: v * 3 for k, v in run.items()}, run])
+    assert med['backbone'] == 10. and med['other'] == 3.
+
+
 def test_deploy_summary():
     runs = {'workflow_runs': [{'run_number': 3, 'event': 'pull_request', 'head_branch': 'ci-cd', 'conclusion': 'failure',
                                'run_started_at': '2026-11-03T16:32:00Z', 'updated_at': '2026-11-03T16:37:12Z',

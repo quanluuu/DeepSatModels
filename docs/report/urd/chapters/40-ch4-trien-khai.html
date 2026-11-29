@@ -15,7 +15,7 @@
 <tr><td>Người dùng</td><td>Phần mềm khác, qua HTTP</td><td>Người dùng cuối, qua trình duyệt</td></tr>
 </table>
 
-<h3>Các vật mang phát hành</h3>
+<h3 data-ref="sec-release">Các vật mang phát hành</h3>
 <table>
 <caption>Các vật mang được phát hành công khai</caption>
 <tr><th style="width:26%">Vật mang</th><th>Nơi lưu</th><th style="width:30%">Truy vết</th></tr>
@@ -59,6 +59,86 @@ git add weights/SHA256SUMS &amp;&amp; git commit -m "build: checksum of weights-
 #        -&gt; đính kèm best.pth -&gt; Publish release
 </pre>
 <p>Release <code>weights-v1</code> được tạo ngày 03/11/2026 với đúng một asset <code>best.pth</code>. Đến ngày lấy số liệu, bộ đếm của GitHub ghi 6 lượt tải asset này.</p>
+
+<h2 data-ref="sec-workflow">Hiện thực workflow ci.yml</h2>
+<p>Toàn bộ pipeline ở [[sec-cicd]] nằm trong một file, <code>.github/workflows/ci.yml</code>, dài 193 dòng. Mục này đi qua từng phần của file theo thứ tự GitHub Actions đọc nó.</p>
+<h3>Sự kiện kích hoạt, quyền và đồng thời</h3>
+<pre class="code" data-lang="yaml">on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+</pre>
+<p>Ba quyết định nằm trong 13 dòng này. Workflow chạy khi có pull request vào <code>main</code>, khi push lên <code>main</code> và khi push tag dạng <code>v1.2.3</code>; push lên nhánh khác không tốn phút CI. <code>GITHUB_TOKEN</code> chỉ có quyền đọc mã, nên một bước bị chiếm quyền cũng không sửa được repository. Nhóm <code>concurrency</code> theo <code>github.ref</code> hủy lần chạy cũ khi có commit mới trên cùng nhánh: chỉ lần chạy của commit mới nhất là có ý nghĩa.</p>
+
+<h3>Ba job kiểm tra chạy song song</h3>
+<table>
+<caption data-ref="cijobs">Ba job kiểm tra của ci.yml</caption>
+<tr><th style="width:15%">Job</th><th style="width:14%">Python</th><th style="width:33%">Cài đặt</th><th>Lệnh kiểm tra</th></tr>
+<tr><td><code>lint</code></td><td>3.13</td><td><code>pip install ruff==0.17.3</code></td><td><code>ruff check app tests api scripts</code></td></tr>
+<tr><td><code>test-demo</code></td><td>3.13</td><td><code>requirements.txt</code>, <code>requirements-dev.txt</code>; cache pip</td><td><code>pytest -q tests/test_demo_core.py tests/test_app.py</code></td></tr>
+<tr><td><code>test-api</code></td><td>3.11, giống image API</td><td><code>numpy</code>, <code>api/requirements.txt</code>, <code>requirements-dev.txt</code>; cache pip</td><td><code>pytest -q tests/test_api.py tests/test_attack_api.py</code></td></tr>
+</table>
+<p>Job <code>test-api</code> không cài torch và không tải weights, vì mọi test trong hai file đều dùng predictor giả. Đây là lý do job chỉ mất khoảng 18 s. Phiên bản ruff được ghim chính xác, để một bản ruff mới với luật mới không làm CI đỏ mà mã không đổi. Cache pip lấy khóa từ nội dung các file requirements, nên chỉ bị làm mới khi danh sách thư viện thay đổi.</p>
+
+<h3>Job docker: chuẩn bị vật liệu</h3>
+<pre class="code" data-lang="yaml"># trích ci.yml; bỏ runs-on, checkout và chú thích, ngắt dòng cho vừa trang
+docker:
+  needs: [lint, test-demo, test-api]
+  env:
+    API_IMAGE: quanluuu/deepsat-api
+    DEMO_IMAGE: quanluuu/deepsat-demo
+    DINOV3_COMMIT: 6876159a11b4df116f30f667f8c9888617df0751
+    PUSH: ${{ github.event_name == 'push' }}   # PRs build and smoke-test only
+  steps:
+    - name: Download weights (Release weights-v1)
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh release download weights-v1 --pattern best.pth --dir weights
+    - name: Verify weights checksum
+      working-directory: weights
+      run: sha256sum -c SHA256SUMS
+    - name: Fetch DINOv3 code snapshot
+      run: |
+        git init -q weights/dinov3
+        git -C weights/dinov3 fetch -q --depth 1 \
+          https://github.com/facebookresearch/dinov3.git "$DINOV3_COMMIT"
+        git -C weights/dinov3 checkout -q FETCH_HEAD
+        test -f weights/dinov3/hubconf.py
+</pre>
+<p><code>needs</code> bảo đảm job <code>docker</code> chỉ bắt đầu khi cả ba job kiểm tra đã xanh. Biến <code>PUSH</code> tính một lần ở đầu job và được dùng làm điều kiện cho ba bước đăng nhập và push: pull request chỉ build và smoke test, không bao giờ đẩy image. Mã DINOv3 được lấy đúng commit đã dùng khi huấn luyện trên Kaggle bằng <code>fetch --depth 1</code> theo SHA, không theo nhánh, nên một thay đổi ở kho DINOv3 không thể lọt vào image.</p>
+
+<h3>Job docker: build, kiểm tra, push</h3>
+<p>Mỗi image được build hai lần với cùng cache: lần đầu với <code>load: true</code> để có image cục bộ <code>deepsat-api:ci</code> cho các bước kiểm tra, lần sau với <code>push: true</code> và các tag thật. Lần build thứ hai lấy toàn bộ layer từ cache <code>type=gha</code>, nên chỉ tốn vài giây. Cách này bảo đảm image được kiểm tra và image được push được build từ cùng mã và cùng layer.</p>
+<pre class="code" data-lang="yaml"># trích ci.yml; bỏ hai dòng echo, ngắt dòng cho vừa trang
+- name: Image sizes (API &lt; 2.5 GB, demo &lt; 600 MB)
+  run: |
+    api=$(docker image inspect deepsat-api:ci --format '{{.Size}}')
+    demo=$(docker image inspect deepsat-demo:ci --format '{{.Size}}')
+    test "$api" -lt 2684354560 &amp;&amp; test "$demo" -lt 629145600
+- name: Model loads without network
+  run: &gt;-
+    docker run --rm --network none deepsat-api:ci python -c
+    "from api.predictor import Predictor; p = Predictor.from_env();
+    print('loaded', p.model_version)"
+</pre>
+<p>Bước kiểm kích thước biến NFR-10 thành một điều kiện CI: nếu một thay đổi vô tình kéo torch bản CUDA vào image, image vượt 2,5 GB và pipeline đỏ. Bước <code>--network none</code> chứng minh NFR-04: mô hình nạp được khi container không có mạng, tức không còn đoạn mã nào âm thầm tải weights từ Internet.</p>
+<table>
+<caption data-ref="citags">Quy tắc gắn tag của docker/metadata-action</caption>
+<tr><th style="width:42%">Quy tắc</th><th>Kết quả</th></tr>
+<tr><td><code>type=raw,value=latest,enable={{is_default_branch}}</code></td><td><code>latest</code>, chỉ khi push lên <code>main</code></td></tr>
+<tr><td><code>type=sha,prefix=sha-,format=short</code></td><td><code>sha-c3467e8</code>: 7 ký tự đầu của commit, mọi lần push</td></tr>
+<tr><td><code>type=semver,pattern={{version}}</code></td><td><code>1.0.0</code>, chỉ khi push tag <code>v1.0.0</code></td></tr>
+</table>
+<p>[[citags]] giải thích vì sao Docker Hub có đúng ba loại tag. Không có tag theo tên nhánh, vì chỉ <code>main</code> được push; và không có tag <code>1.0</code> hay <code>1</code>, vì dự án chưa cần client tự động nhận bản vá.</p>
 
 <h2>Pipeline CI/CD chạy thật</h2>
 <h3>Lịch sử các lần chạy</h3>
@@ -145,6 +225,53 @@ git push origin v1.0.0
 <tr><td><code>deepsat-demo</code></td><td>177 MiB</td><td>&lt; 600 MB</td><td class="ok">Đạt ở mọi lần chạy xanh</td></tr>
 </table>
 
+<h2 data-ref="sec-dockerfile">Hiện thực hai Dockerfile</h2>
+<h3>Image API</h3>
+<p><code>docker/api.Dockerfile</code> dài 41 dòng. [[apidocker]] đi qua từng nhóm lệnh theo thứ tự trong file, cùng lý do của từng lựa chọn.</p>
+<table>
+<caption data-ref="apidocker">Các nhóm lệnh của api.Dockerfile</caption>
+<tr><th style="width:34%">Lệnh</th><th>Lý do</th></tr>
+<tr><td><code>FROM python:3.11-slim</code></td><td>Bản slim nhỏ hơn bản đầy đủ vài trăm MB; Python 3.11 khớp với job <code>test-api</code></td></tr>
+<tr><td><code>ARG MODEL_VERSION=tsvit-dinov3-fold1-t9</code></td><td>Đổi phiên bản mô hình lúc build mà không sửa file (<code>--build-arg</code>)</td></tr>
+<tr><td><code>ENV ... MODEL_CONFIG, CHECKPOINT_PATH, DINOV3_REPO, CONFIDENCE_THRESHOLD=0.80, INFER_TIMEOUT_S=10</code></td><td>Giá trị mặc định có sẵn trong image; người vận hành ghi đè bằng <code>-e</code></td></tr>
+<tr><td><code>LABEL org.opencontainers.image.*</code></td><td>Tên, phiên bản và nơi đặt license đọc được bằng <code>docker inspect</code></td></tr>
+<tr><td><code>pip install torch torchvision --index-url .../whl/cpu</code></td><td>Cài torch CPU trước; nếu không, <code>requirements_dinov3.txt</code> kéo bản CUDA nặng vài GB</td></tr>
+<tr><td><code>COPY requirements... /tmp/</code> rồi <code>pip install</code></td><td>Lớp cài thư viện chỉ phụ thuộc file requirements, nên sửa mã không làm mất cache</td></tr>
+<tr><td><code>useradd --create-home app</code></td><td>Tạo người dùng thường để chạy server</td></tr>
+<tr><td><code>WORKDIR /srv</code></td><td><code>data/__init__.py</code> đọc <code>data/datasets.yaml</code> theo đường dẫn tương đối, nên thư mục làm việc phải là gốc mã</td></tr>
+<tr><td>9 lệnh <code>COPY --chown=app</code></td><td>Chỉ copy LICENSE, <code>models/</code>, <code>utils/</code>, <code>data/</code>, một file cấu hình, <code>demo_core.py</code>, <code>api/</code>, <code>best.pth</code>, mã DINOv3</td></tr>
+<tr><td><code>USER app</code></td><td>Từ đây mọi lệnh và server chạy không có quyền root</td></tr>
+<tr><td><code>HEALTHCHECK --interval=30s --timeout=5s --start-period=90s</code></td><td>Gọi <code>/health</code> bằng thư viện chuẩn; 90 s cho mô hình nạp trước khi tính là lỗi</td></tr>
+<tr><td><code>CMD ["uvicorn", "--factory", "api.main:create_app", ...]</code></td><td><code>--factory</code> gọi <code>create_app()</code> lúc khởi động, nên mô hình nạp một lần cho cả tiến trình</td></tr>
+</table>
+<p>Image API chứa <code>app/demo_core.py</code> dù không chạy app, vì API lấy tên lớp và diện tích một pixel từ đó. Đây là một phụ thuộc có chủ đích: tên lớp và bảng màu chỉ được định nghĩa ở một chỗ, nên API, app và báo cáo không thể lệch nhau.</p>
+<h3>Image demo</h3>
+<pre class="code" data-lang="docker"># docker/demo.Dockerfile, bỏ 3 dòng chú thích đầu, ngắt dòng cho vừa trang
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+RUN useradd --create-home app
+WORKDIR /srv
+COPY --chown=app LICENSE.txt ./
+COPY --chown=app app/crop_recognition_app.py app/demo_core.py app/
+COPY --chown=app app/data/demo_patches.npz app/data/
+USER app
+
+EXPOSE 8501
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD python -c "import urllib.request; urllib.request.urlopen(\
+'http://localhost:8501/_stcore/health', timeout=4)"
+CMD ["streamlit", "run", "app/crop_recognition_app.py",
+     "--server.address=0.0.0.0", "--server.port=8501",
+     "--server.headless=true"]
+</pre>
+<p>Image demo không có torch và không có mô hình: chỉ hai file mã, file license và dữ liệu tính sẵn 0,87 MB. Đó là lý do image demo nặng 177 MiB so với 565 MiB của image API. Biến <code>STREAMLIT_BROWSER_GATHER_USAGE_STATS=false</code> tắt việc Streamlit gửi thống kê sử dụng ra ngoài, và <code>--server.headless=true</code> ngăn Streamlit tìm cách mở trình duyệt bên trong container.</p>
+
 <h2>Hướng dẫn cài đặt và vận hành</h2>
 <h3>Chạy API bằng Docker</h3>
 <pre class="code" data-lang="bash">docker pull quanluuu/deepsat-api:1.0.0
@@ -185,6 +312,20 @@ curl http://localhost:8501/_stcore/health      # ok
 # mở http://localhost:8501, chọn vùng, bấm "Analyze selected area"
 </pre>
 
+<h3 data-ref="sec-userguide">Hướng dẫn sử dụng app demo</h3>
+<p>Phần này viết cho người dùng cuối, theo đúng nhãn tiếng Anh trên giao diện. Màn hình ban đầu và màn hình kết quả là [[appready]] và [[appdone]] ở Chương 2.</p>
+<table>
+<caption data-ref="userguide">Các bước dùng app demo</caption>
+<tr><th style="width:7%">#</th><th style="width:38%">Thao tác</th><th>App phản hồi</th></tr>
+<tr><td>1</td><td>Mở <code>http://localhost:8501</code></td><td>Bản đồ vệ tinh, ô đầu tiên có khung vàng; thẻ trái ghi “Ready to analyze”, diện tích vùng chọn và số lần chụp</td></tr>
+<tr><td>2</td><td>Chọn ô trong hộp “Available region (1.2 km × 1.2 km)”, hoặc bấm một viền trắng trên bản đồ</td><td>Bản đồ chuyển tới ô đó; vùng chọn về mặc định 60 × 60 pixel ở giữa ô</td></tr>
+<tr><td>3</td><td>Bấm công cụ ▭ trên bản đồ, kéo một hình chữ nhật trong ô</td><td>Khung trắng “Selected area” theo hình vừa vẽ; diện tích trong thẻ trái đổi theo</td></tr>
+<tr><td>4</td><td>Hoặc bấm “Whole region” để chọn cả ô, “Reselect area” để về vùng mặc định</td><td>Vùng chọn đổi; hình đã vẽ bị xóa</td></tr>
+<tr><td>5</td><td>Bấm “Analyze selected area”</td><td>Vùng chọn được tô màu theo lớp; ba ảnh hiện bên dưới; thẻ trái thành bảng diện tích theo loại cây</td></tr>
+<tr><td>6</td><td>Đối chiếu ảnh “TSViT_DINOv3 prediction” với “PASTIS ground truth”</td><td>Hai ảnh dùng cùng bảng màu; chỗ khác màu là chỗ mô hình sai</td></tr>
+</table>
+<p>Ba lưu ý cho người dùng. Ảnh nền bản đồ là ảnh Esri gần đây, không phải mùa 2018-2019, nên ruộng trên ảnh nền có thể khác với nhãn. Ô trên bản đồ phủ 1,2 × 1,2 km, nhỏ hơn ô PASTIS gốc (mục [[sec-appstate:n]] ở Chương 3 giải thích lý do). Diện tích là ước lượng từ bản đồ dự đoán, với độ chính xác theo pixel khoảng 79% và thấp hơn ở vùng có nhiều nho và rau quả ([[tiletable]]).</p>
+
 <h3>Chạy không cần Docker</h3>
 <p>Máy phát triển của dự án không cài được Docker Desktop (Windows báo lỗi DISM 14098 khi bật tính năng cần thiết). Vì vậy mọi bước <code>docker build</code> và <code>docker run</code> được kiểm trên runner GitHub Actions, còn trên máy cục bộ hệ thống được chạy trực tiếp bằng Python với cùng mã và cùng weights:</p>
 <pre class="code" data-lang="bash">python -m venv .venv &amp;&amp; .venv\Scripts\activate
@@ -219,6 +360,43 @@ docker rm -f deepsat-api
 docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 </pre>
 <p>Sau mỗi lần đổi, <code>model_version</code> trong <code>/health</code> cho biết mô hình nào đang chạy. Client lưu trường này kèm mỗi kết quả, nên luôn biết bản đồ nào do phiên bản nào tạo ra.</p>
+
+<h2 data-ref="sec-client">Tích hợp API vào ứng dụng khác</h2>
+<p>Người dùng chính của API là phần mềm khác. Một client đúng phải xử lý đủ ba nhóm phản hồi ở [[errors]]: file sai (413, 422) thì báo người dùng sửa, quá tải (503) thì chờ theo <code>Retry-After</code> rồi gửi lại, và kết quả FALLBACK thì chuyển sang phương án thay thế. <code>docs/report/urd/client_example.py</code> là client mẫu bằng Python với thư viện <code>httpx</code>:</p>
+<pre class="code" data-lang="python">class BadWindow(ValueError):
+    """the API refused the file (413 or 422); the message says what to fix"""
+
+
+def predict(client, path, retries=3):
+    """JSON result for one .npz window; waits and retries on 503,
+    raises BadWindow on 413/422"""
+    data = Path(path).read_bytes()
+    for _ in range(retries + 1):
+        r = client.post('/predict', files={'file': (Path(path).name, data)})
+        if r.status_code != 503:
+            break
+        time.sleep(int(r.headers.get('Retry-After', 10)))
+    if r.status_code in (413, 422):
+        raise BadWindow(r.json()['detail'])
+    r.raise_for_status()      # 503 after every retry, or anything unexpected
+    return r.json()
+</pre>
+<p>Hàm nhận một <code>httpx.Client</code> thay vì URL. Nhờ vậy test <code>test_client_example_against_stub_api</code> truyền vào <code>TestClient</code> của FastAPI bọc app thật với predictor giả, và kiểm ba trường hợp: kết quả OK với diện tích đúng, file sai sinh <code>BadWindow</code>, và một 503 được thử lại đúng một lần. Client mẫu vì vậy được kiểm cùng hợp đồng với API, không phải đoạn mã minh họa chưa chạy.</p>
+<p>Chạy với API thật (mô hình thật, uvicorn cục bộ, ngày 30/11/2026) trên fixture của smoke test và trên một file rác:</p>
+<pre class="code" data-lang="text">$ python docs/report/urd/client_example.py http://127.0.0.1:8000 \
+      tests/fixtures/window.npz
+OK 0.9245
+    2.21 ha  Corn
+    1.16 ha  Meadow
+    1.02 ha  Winter triticale
+    0.88 ha  Spring barley
+    0.29 ha  Winter rapeseed
+    0.20 ha  Background
+$ python docs/report/urd/client_example.py http://127.0.0.1:8000 bad.npz
+BadWindow: not a valid .npz file
+</pre>
+<p>Tổng diện tích là 5,76 ha, đúng bằng 576 pixel × 0,01 ha của một cửa sổ. Confidence 0,9245 trùng với TC-07 và TC-09: lần thứ ba cùng một cửa sổ cho cùng một kết quả, lần này qua HTTP thật.</p>
+<p>Với ứng dụng không viết bằng Python, ba quy tắc trên được áp dụng giống hệt: gửi multipart với trường <code>file</code>, phân nhánh theo mã HTTP trước, rồi theo <code>status</code> trong thân response. Client nên lưu <code>model_version</code> cùng mỗi kết quả (NFR-07), để khi mô hình được cập nhật vẫn biết bản đồ cũ do phiên bản nào tạo ra.</p>
 
 <h2>Kiểm thử sau triển khai</h2>
 <p>Kiểm thử sau triển khai trả lời câu hỏi: image thật, với weights thật, có chạy đúng hợp đồng không? Câu trả lời đến từ ba lớp, đều tự động trong job <code>docker</code>:</p>
@@ -309,6 +487,33 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 </table>
 <p>Tỉ lệ UNCERTAIN là tín hiệu đáng giá nhất về chất lượng. Trên dữ liệu giống huấn luyện, khoảng 19% cửa sổ có confidence dưới 0,80. Nếu người dùng gửi ảnh vùng khác hoặc năm khác, phân phối dữ liệu đổi và tỉ lệ này thường tăng. Khi đó cần đánh giá lại mô hình trước khi tin kết quả.</p>
 
+<h2 data-ref="sec-runbook">Quy trình vận hành</h2>
+<p>Các quy trình dưới đây viết cho người vận hành không tham gia xây dựng hệ thống. Mỗi quy trình gồm điều kiện bắt đầu, các bước theo đúng thứ tự, và cách kiểm tra kết quả. Mọi lệnh đã được dùng thật trong dự án, trừ khi ghi rõ là đề xuất.</p>
+<h3>Phát hành phiên bản mới</h3>
+<table>
+<caption data-ref="rbrelease">Quy trình phát hành phiên bản mới</caption>
+<tr><th style="width:7%">#</th><th>Bước</th><th style="width:36%">Kiểm tra</th></tr>
+<tr><td>1</td><td>Mở pull request vào <code>main</code>; chờ bốn job xanh</td><td>Job <code>docker</code> xanh nghĩa là image đã build và smoke test đạt, nhưng chưa push</td></tr>
+<tr><td>2</td><td>Merge pull request</td><td>Lần chạy push <code>main</code> xanh; Docker Hub có tag <code>sha-xxxxxxx</code> mới và <code>latest</code> đổi</td></tr>
+<tr><td>3</td><td>Nếu là bản cần giữ cố định: <code>git tag vX.Y.Z</code> trên commit đó, <code>git push origin vX.Y.Z</code></td><td>Lần chạy tag xanh; Docker Hub có tag <code>X.Y.Z</code></td></tr>
+<tr><td>4</td><td>Trên máy chạy: <code>docker pull</code> tag mới, chạy container, chạy <code>smoke_api.py</code></td><td>7/7 PASS; <code>model_version</code> đúng</td></tr>
+<tr><td>5</td><td>Ghi tag đang chạy vào nhật ký vận hành</td><td>Có thể quay lui về tag trước</td></tr>
+</table>
+<h3>Quay lui</h3>
+<p>Điều kiện: sau khi đổi phiên bản, tỉ lệ FALLBACK, 503 hoặc UNCERTAIN tăng bất thường, hoặc smoke test trượt. Thao tác là chạy lại container với tag ghi ở bước 5 của lần phát hành trước, theo lệnh ở mục “Nâng cấp và quay lui”. Không cần build lại, không cần Internet nếu image cũ còn trong máy. Sau khi quay lui, mở issue ghi tag lỗi, triệu chứng và log container (<code>docker logs deepsat-api</code>), rồi sửa trên nhánh mới như một thay đổi bình thường.</p>
+<h3>Thay Access Token của Docker Hub</h3>
+<table>
+<caption>Quy trình thay token (khi token lộ hoặc định kỳ)</caption>
+<tr><th style="width:7%">#</th><th>Bước</th><th style="width:36%">Kiểm tra</th></tr>
+<tr><td>1</td><td>Docker Hub → Personal access tokens → tạo token mới, quyền Read &amp; Write</td><td>Token mới có tiền tố <code>dckr_pat</code></td></tr>
+<tr><td>2</td><td>GitHub → Settings → Secrets → cập nhật <code>DOCKERHUB_TOKEN</code></td><td>Trang secrets ghi thời điểm cập nhật mới</td></tr>
+<tr><td>3</td><td>Chạy lại lần chạy push gần nhất (Re-run all jobs)</td><td>Bước “Log in to Docker Hub” xanh</td></tr>
+<tr><td>4</td><td>Thu hồi (Delete) token cũ trên Docker Hub</td><td>Token cũ không còn trong danh sách</td></tr>
+</table>
+<p>Thứ tự bước 3 trước bước 4 là có chủ đích: thu hồi token cũ trước khi kiểm token mới sẽ làm pipeline không push được nếu token mới có lỗi. Nếu token bị lộ, đảo thứ tự: thu hồi ngay, chấp nhận pipeline đỏ trong vài phút.</p>
+<h3>Xử lý quá tải</h3>
+<p>Điều kiện: tỉ lệ 503 vượt 5% trong 5 phút. Mỗi tiến trình chỉ phục vụ khoảng 1,4 request mỗi giây ([[sec-prod]]), nên cách đúng là thêm container chứ không phải tăng giới hạn hàng đợi: tăng <code>MAX_PENDING</code> chỉ biến 503 tức thì thành FALLBACK sau 10 s, như lần đo k6 đầu tiên. Trên một máy nhiều nhân, có thể chạy hai container, mỗi container giới hạn luồng bằng <code>-e TORCH_THREADS</code> bằng một nửa số nhân, và đặt sau reverse proxy.</p>
+
 <h2 data-ref="sec-prod">Mô hình triển khai đề xuất cho môi trường thật</h2>
 <figure>
 <img src="img/ch4-production.svg" style="width:100%">
@@ -326,6 +531,26 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <tr><td>Cân bằng tải đến N container</td><td>Một tiến trình CPU giới hạn throughput khoảng 1,4 req/s</td></tr>
 </table>
 <p>Thiết kế API không cần đổi để chạy sau proxy: mỗi container vẫn tự giới hạn 5 suy luận và tự trả 503, nên proxy có thể thử container khác khi nhận 503.</p>
+
+<h2 data-ref="sec-seccheck">Danh mục kiểm tra bảo mật</h2>
+<p>[[seccheck]] rà soát cấu hình triển khai hiện tại theo các mục thường gặp của chuỗi cung ứng phần mềm và container. Mỗi dòng ghi trạng thái thật, kèm nơi có thể kiểm lại. Các mục “chưa làm” được đưa vào danh sách rủi ro ở mục [[sec-risks4:n]] hoặc hướng phát triển.</p>
+<table>
+<caption data-ref="seccheck">Danh mục kiểm tra bảo mật của cấu hình triển khai</caption>
+<tr><th style="width:34%">Mục kiểm tra</th><th style="width:13%">Trạng thái</th><th>Bằng chứng, ghi chú</th></tr>
+<tr><td>Container chạy bằng người dùng không phải root</td><td class="ok">Đã làm</td><td><code>useradd app</code>, <code>USER app</code> trong <code>api.Dockerfile</code></td></tr>
+<tr><td>Image chỉ chứa thư mục cần thiết</td><td class="ok">Đã làm</td><td>Các lệnh <code>COPY</code> liệt kê từng thư mục; không có <code>COPY . .</code>, nên không có <code>.env</code> hay dữ liệu huấn luyện</td></tr>
+<tr><td>Weights được kiểm toàn vẹn</td><td class="ok">Đã làm</td><td><code>sha256sum -c SHA256SUMS</code> trước khi build</td></tr>
+<tr><td>Mã bên thứ ba được ghim phiên bản</td><td class="ok">Đã làm</td><td>DINOv3 theo SHA commit; ruff ghim <code>0.17.3</code></td></tr>
+<tr><td>Secret không xuất hiện trong mã và log</td><td class="ok">Đã làm</td><td>Hai secret của GitHub; log in <code>***</code></td></tr>
+<tr><td>Quyền của <code>GITHUB_TOKEN</code> tối thiểu</td><td class="ok">Đã làm</td><td><code>permissions: contents: read</code></td></tr>
+<tr><td>Pull request không push image</td><td class="ok">Đã làm</td><td>Điều kiện <code>env.PUSH == 'true'</code></td></tr>
+<tr><td>Không unpickle dữ liệu người dùng</td><td class="ok">Đã làm</td><td><code>allow_pickle=False</code>; ATK-06</td></tr>
+<tr><td>Giới hạn kích thước và tài nguyên mỗi request</td><td class="ok">Đã làm</td><td>413, kiểm kích thước giải nén, hàng đợi 5; ATK-05, ATK-08, ATK-09</td></tr>
+<tr><td>Action của GitHub ghim theo SHA</td><td class="bad">Chưa làm</td><td>Đang ghim theo phiên bản chính (<code>actions/checkout@v4</code>); một tag bị sửa có thể chạy mã khác</td></tr>
+<tr><td>Image nền ghim theo digest</td><td class="bad">Chưa làm</td><td><code>FROM python:3.11-slim</code> nhận bản mới mỗi lần build không có cache</td></tr>
+<tr><td>Quét lỗ hổng image</td><td class="bad">Chưa làm</td><td>Có thể thêm một bước quét (ví dụ Trivy) trước khi push</td></tr>
+<tr><td>Xác thực, TLS, ẩn <code>/docs</code></td><td class="bad">Chưa làm</td><td>Đề xuất đặt ở reverse proxy ([[sec-prod]])</td></tr>
+</table>
 
 <h2>Xử lý sự cố</h2>
 <p>[[incidents]] liệt kê các sự cố đã gặp thật trong quá trình triển khai và một số sự cố dễ gặp khi làm lại các bước trong chương này.</p>
@@ -358,6 +583,40 @@ docker run -d --name deepsat-api -p 8000:8000 quanluuu/deepsat-api:1.0.0
 <tr><td>Chỉ có image <code>linux/amd64</code></td><td>Máy ARM (Apple Silicon, Raspberry Pi) phải giả lập, chậm</td><td>Build thêm <code>linux/arm64</code> bằng Buildx</td></tr>
 <tr><td>Giấy phép khi phân phối lại</td><td>Image chứa weights DINOv3 (DINOv3 License) và dữ liệu dẫn xuất từ PASTIS (CC BY 4.0)</td><td>Kèm file license trong image, ghi nguồn trong app và model card (đã làm); rà soát lại điều khoản DINOv3 trước khi dùng thương mại</td></tr>
 </table>
+
+<h2 data-ref="sec-modelcard">Model card</h2>
+<p>Mỗi image API đi kèm <code>api/MODEL_CARD.md</code>, tài liệu một trang cho người tích hợp: mô hình là gì, được huấn luyện trên gì, tốt đến đâu và không nên dùng vào việc gì. [[modelcard]] tóm tắt các trường của model card; các số đều lấy từ phép đo ở Chương 3.</p>
+<table>
+<caption data-ref="modelcard">Tóm tắt model card của API</caption>
+<tr><th style="width:24%">Trường</th><th>Nội dung</th></tr>
+<tr><td>Mô hình</td><td><code>TSViT_DINOv3</code>: DINOv3 ViT-S/16 đóng băng trên từng ảnh RGB, cộng bộ mã hóa thời gian và không gian của TSViT</td></tr>
+<tr><td>Phiên bản</td><td><code>tsvit-dinov3-fold1-t9</code>, trả về trong mọi response</td></tr>
+<tr><td>Checkpoint</td><td>Run T9 (30 epoch, khởi tạo ấm), 89 MB, chứa cả weights DINOv3</td></tr>
+<tr><td>Dữ liệu huấn luyện</td><td>PASTIS24 fold 1: huấn luyện fold 1-3, đánh giá fold 4; một mùa (9/2018 - 11/2019), Pháp</td></tr>
+<tr><td>Chất lượng</td><td>Test fold 5: mIoU 53,9%, OA 79,6%</td></tr>
+<tr><td>Hiệu năng</td><td>CPU, một cửa sổ, 10 luồng, n = 10: p50 2,3 s, p95 2,4 s; RAM đỉnh 889 MB</td></tr>
+<tr><td>Ngưỡng</td><td>0,80 trên trung bình xác suất lớn nhất; lấy từ yêu cầu môn học, không tinh chỉnh trên tập eval</td></tr>
+<tr><td>Đầu vào</td><td><code>.npz</code> với <code>img</code> (T, 10, 24, 24) phản xạ thô theo thứ tự băng PASTIS, <code>doy</code> (T,); chỉ dùng 60 ngày đầu</td></tr>
+<tr><td>Hạn chế đã biết</td><td>Overfit khi huấn luyện; DINOv3 chỉ thấy 3/10 băng; patch 4 × 4 làm biên thửa thô; một fold, một mùa, một nước; cửa sổ 240 × 240 m, API không ghép vùng lớn; confidence chưa hiệu chỉnh</td></tr>
+<tr><td>Giấy phép</td><td>Mã: <code>LICENSE.txt</code>; weights DINOv3: DINOv3 License (Meta); dữ liệu PASTIS: CC BY 4.0</td></tr>
+</table>
+<p>Hai hạn chế phát hiện trong báo cáo này chưa có trong model card: độ chính xác khác nhau theo vùng (vùng 2 thấp hơn 10-15 điểm OA, [[tiletable]]) và tấn công đối kháng giữ confidence cao. Cả hai nên được thêm vào lần cập nhật model card tiếp theo, vì đó là thông tin người tích hợp cần để quyết định có dùng bản đồ hay không.</p>
+
+<h2 data-ref="sec-retrain">Huấn luyện lại và cập nhật mô hình</h2>
+<p>Mô hình là thành phần thay đổi theo chu kỳ khác với mã: có thể huấn luyện lại khi có dữ liệu mùa vụ mới, fold khác hoặc cấu hình tốt hơn. Quy trình dưới đây giữ nguyên tắc “một phiên bản là một bộ ba commit, checkpoint, image” ở [[sec-release]] khi đổi mô hình.</p>
+<table>
+<caption data-ref="retrain">Quy trình đưa một checkpoint mới vào sản phẩm</caption>
+<tr><th style="width:7%">#</th><th>Bước</th><th style="width:38%">Điều kiện để đi tiếp</th></tr>
+<tr><td>1</td><td>Huấn luyện trên Kaggle theo <code>KAGGLE.md</code>; chạy <code>--test_only</code> trên fold test</td><td>mIoU test không thấp hơn bản đang chạy (53,93%)</td></tr>
+<tr><td>2</td><td>Chạy TC-06..08 cục bộ với checkpoint mới (<code>CHECKPOINT_PATH</code>)</td><td>Ba test pass; ghi OA, mIoU, độ đồng thuận mới</td></tr>
+<tr><td>3</td><td>Chạy lại <code>eval_classes.py</code> và so IoU theo lớp với bản cũ</td><td>Không lớp nào giảm mạnh mà không có giải thích</td></tr>
+<tr><td>4</td><td>Tạo Release mới (ví dụ <code>weights-v2</code>) chứa <code>best.pth</code>; cập nhật <code>weights/SHA256SUMS</code></td><td>Checksum khớp file đã tải lên</td></tr>
+<tr><td>5</td><td>Trong một pull request: đổi tên Release trong bước tải weights của <code>ci.yml</code>, đổi <code>ARG MODEL_VERSION</code> trong <code>api.Dockerfile</code>, cập nhật model card</td><td>Bốn job xanh trên pull request</td></tr>
+<tr><td>6</td><td>Nếu đổi mô hình làm demo khác: chạy lại <code>app/precompute.py</code> và commit <code>demo_patches.npz</code> mới</td><td>AppTest pass</td></tr>
+<tr><td>7</td><td>Merge, gắn tag phiên bản mới theo [[rbrelease]]</td><td>Smoke test trên máy chạy đạt; <code>model_version</code> mới</td></tr>
+</table>
+<p>Bước 3 tồn tại vì mIoU trung bình có thể tăng trong khi một lớp quan trọng với người dùng giảm. Bước 5 gom mọi thay đổi gắn với mô hình vào một pull request, để lịch sử Git cho biết chính xác commit nào bắt đầu dùng checkpoint nào. Release cũ không bị xóa, nên mọi image đã phát hành vẫn build lại được.</p>
+<p>Vì chưa có quy trình tự động, việc huấn luyện lại vẫn phụ thuộc người làm. Hướng phát triển hợp lý là một workflow thủ công (<code>workflow_dispatch</code>) nhận tên Release mới và tự chạy bước 4 đến 7; việc huấn luyện vẫn ở ngoài CI vì cần GPU nhiều giờ.</p>
 
 <h2>Tiểu kết chương</h2>
 <p>Chương 4 đã đưa hệ thống từ mã nguồn đến hai image công khai trên Docker Hub, chạy được bằng một lệnh trên mọi máy có Docker. Pipeline CI/CD đã chạy 11 lần, 10 lần xanh; lần đỏ duy nhất bị chặn trước khi push, đúng như thiết kế, và lần chạy xanh tiếp theo bắt đầu 8 phút sau. Mỗi image được kiểm toàn vẹn weights, khả năng chạy không mạng và hợp đồng API trước khi phát hành. Qua bốn lần đo tải, p95 với 5 người dùng đồng thời giảm từ 10,07 s xuống 3,84 s và đạt tiêu chí 5 s. Các rủi ro còn lại đều đã được xác định, kèm hướng khắc phục; phần lớn được đóng bằng một reverse proxy theo mô hình đề xuất.</p>

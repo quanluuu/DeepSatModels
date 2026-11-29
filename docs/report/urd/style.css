@@ -65,5 +65,6 @@ pre.code { font: 9pt/1.35 Consolas, monospace; background: var(--code-bg); borde
 pre.code .ln { display: inline-block; width: 7mm; margin-right: 2mm; text-align: right; color: #8a8f98;
                user-select: none; }
 table.req td:first-child { white-space: nowrap; }   /* keep FR-15, NFR-13 on one line */
+table.small { font-size: 11pt; }   /* many numeric columns */
 .cover .info p { text-align: left; }
 .keep { break-inside: avoid; }   /* heading + next block, see build.keep_headings */
